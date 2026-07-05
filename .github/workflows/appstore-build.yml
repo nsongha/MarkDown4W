@@ -10,12 +10,19 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    # macos-26 → GA Xcode 26 + macOS 26 SDK, so native window/tab chrome renders
+    # the same as a local build (the macos-15 image's older SDK rendered it wrong).
+    runs-on: macos-26
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i macos || true
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -57,10 +64,14 @@ jobs:
             -configuration Release \
             -archivePath "$RUNNER_TEMP/MarkDown4W.xcarchive" \
             CURRENT_PROJECT_VERSION=$BUILD \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="Apple Distribution" \
             PROVISIONING_PROFILE_SPECIFIER="MarkDown4W Mac App Store" \
             archive
+          echo "== archive architectures =="
+          lipo -archs "$RUNNER_TEMP/MarkDown4W.xcarchive/Products/Applications/MarkDown4W.app/Contents/MacOS/MarkDown4W"
 
       - name: Export App Store package
         run: |
