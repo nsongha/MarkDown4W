@@ -27,12 +27,13 @@
   <link id="hljs-light" rel="stylesheet" href="./vendor/hljs-github.css">
   <link id="hljs-dark" rel="stylesheet" href="./vendor/hljs-github-dark.css" disabled>
 
+  <!-- markdown-it + highlight.js load eagerly: markdown-it is always needed, and
+       highlight.js runs synchronously inside markdown-it's fence callback.
+       KaTeX (~0.3 MB) and mermaid (~3.6 MB) are loaded on demand (see
+       loadScriptOnce below) so documents without math/diagrams never pay their
+       parse + memory cost in the WebContent process. -->
   <script src="./vendor/markdown-it.min.js"></script>
   <script src="./vendor/highlight.min.js"></script>
-  <script src="./vendor/katex.min.js"></script>
-  <script src="./vendor/auto-render.min.js"></script>
-  <!-- mermaid: self-contained UMD bundle exposing global `mermaid`. -->
-  <script src="./vendor/mermaid.min.js"></script>
 </head>
 <body>
   <main id="content"></main>
@@ -40,6 +41,26 @@
   <script>
   (function () {
     "use strict";
+
+    /* ---------------------------------------------------------------- *
+     * Lazy vendor loader: inject a bundled <script> at most once and cache the
+     * Promise. Heavy libraries (KaTeX, mermaid) are only fetched + parsed when a
+     * document actually needs them, keeping the per-window WebContent process
+     * small for the common no-math / no-diagram document.
+     * ---------------------------------------------------------------- */
+    var _scriptPromises = {};
+    function loadScriptOnce(src) {
+      if (_scriptPromises[src]) return _scriptPromises[src];
+      _scriptPromises[src] = new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = src;
+        s.async = false; // preserve order when chaining dependent scripts
+        s.onload = function () { resolve(); };
+        s.onerror = function () { reject(new Error("load failed: " + src)); };
+        document.head.appendChild(s);
+      });
+      return _scriptPromises[src];
+    }
 
     /* ---------------------------------------------------------------- *
      * Font stacks (font key -> CSS font-family)
@@ -169,40 +190,54 @@
     };
 
     /* ---------------------------------------------------------------- *
-     * mermaid setup
+     * mermaid setup (loaded on demand — only when a document contains a
+     * ```mermaid fence, which the fence rule turns into <pre class="mermaid">).
      * ---------------------------------------------------------------- */
-    var hasMermaid = typeof window.mermaid !== "undefined";
     var currentTheme = "light";
+    var mermaidReady = null;              // Promise for the one-time script load
+    var mermaidChain = Promise.resolve(); // serializes run / re-render calls
 
     function mermaidThemeFor(theme) {
       return theme === "dark" ? "dark" : "default";
     }
 
-    if (hasMermaid) {
-      window.mermaid.initialize({
-        startOnLoad: false,
-        securityLevel: "strict",
-        theme: mermaidThemeFor(currentTheme)
+    /* Load mermaid once, then (re)initialize it for the current theme. */
+    function ensureMermaid() {
+      if (!mermaidReady) mermaidReady = loadScriptOnce("./vendor/mermaid.min.js");
+      return mermaidReady.then(function () {
+        window.mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          theme: mermaidThemeFor(currentTheme)
+        });
       });
     }
 
+    /* Render any not-yet-processed diagrams. Calls are chained so an initial
+     * render and a theme-driven re-render can never run concurrently on the
+     * same nodes (the lazy load makes these calls asynchronous). */
     function runMermaid() {
-      if (!hasMermaid) return;
-      var nodes = document.querySelectorAll("#content .mermaid");
-      if (!nodes.length) return;
-      try {
-        window.mermaid.run({ nodes: nodes });
-      } catch (e) {
-        // mermaid.run rejects async on bad diagrams; swallow to keep page alive.
-        try { window.mermaid.run({ querySelector: "#content .mermaid" }); } catch (e2) {}
-      }
+      if (!document.querySelector("#content .mermaid")) return;
+      mermaidChain = mermaidChain.then(ensureMermaid).then(function () {
+        var pending = document.querySelectorAll("#content .mermaid:not([data-processed])");
+        if (!pending.length) return;
+        try {
+          return window.mermaid.run({ nodes: pending });
+        } catch (e) {
+          // mermaid.run rejects async on bad diagrams; swallow to keep page alive.
+          try {
+            return window.mermaid.run({ querySelector: "#content .mermaid:not([data-processed])" });
+          } catch (e2) {}
+        }
+      }).catch(function () {});
     }
 
     function rerenderMermaidForTheme(theme) {
-      if (!hasMermaid) return;
       var nodes = document.querySelectorAll("#content .mermaid");
       if (!nodes.length) return;
-      // Reset each node from its stored source and clear the processed flag.
+      // Reset each node from its stored source and clear the processed flag so
+      // runMermaid re-renders it; ensureMermaid re-inits against currentTheme
+      // (already set to `theme` by the caller before this runs).
       for (var i = 0; i < nodes.length; i++) {
         var n = nodes[i];
         var src = n.getAttribute("data-src");
@@ -214,28 +249,49 @@
         }
         n.removeAttribute("data-processed");
       }
-      window.mermaid.initialize({
-        startOnLoad: false,
-        securityLevel: "strict",
-        theme: mermaidThemeFor(theme)
-      });
       runMermaid();
     }
 
     /* ---------------------------------------------------------------- *
-     * KaTeX auto-render
+     * KaTeX auto-render (loaded on demand — only when the document appears to
+     * contain math, see mightNeedKatex).
      * ---------------------------------------------------------------- */
-    function runKatex() {
-      if (typeof window.renderMathInElement !== "function") return;
-      try {
-        window.renderMathInElement(document.getElementById("content"), {
-          delimiters: [
-            { left: "$$", right: "$$", display: true },
-            { left: "$",  right: "$",  display: false }
-          ],
-          throwOnError: false
+    var katexReady = null;
+
+    /* Load KaTeX once; auto-render depends on the `katex` global, so chain it. */
+    function ensureKatex() {
+      if (!katexReady) {
+        katexReady = loadScriptOnce("./vendor/katex.min.js").then(function () {
+          return loadScriptOnce("./vendor/auto-render.min.js");
         });
-      } catch (e) { /* keep page alive */ }
+      }
+      return katexReady;
+    }
+
+    /* Cheap pre-scan mirroring KaTeX's "ignore code" behaviour: strip fenced +
+     * inline code (so shell "$" prompts don't count), then look for a $$…$$ or
+     * $…$ delimiter pair. Skips the KaTeX load for the vast majority of docs. */
+    function mightNeedKatex(src) {
+      var stripped = src
+        .replace(/```[\s\S]*?```/g, "")
+        .replace(/~~~[\s\S]*?~~~/g, "")
+        .replace(/`[^`]*`/g, "");
+      return /\$\$[\s\S]+?\$\$/.test(stripped) || /\$[^$\n]+\$/.test(stripped);
+    }
+
+    function runKatex() {
+      ensureKatex().then(function () {
+        if (typeof window.renderMathInElement !== "function") return;
+        try {
+          window.renderMathInElement(document.getElementById("content"), {
+            delimiters: [
+              { left: "$$", right: "$$", display: true },
+              { left: "$",  right: "$",  display: false }
+            ],
+            throwOnError: false
+          });
+        } catch (e) { /* keep page alive */ }
+      }).catch(function () {});
     }
 
     /* ---------------------------------------------------------------- *
@@ -258,7 +314,7 @@
       el.innerHTML = md.render(markdown);
       findState.marks = [];
       findState.index = -1;
-      runKatex();
+      if (mightNeedKatex(markdown)) runKatex();
       runMermaid();
     };
 

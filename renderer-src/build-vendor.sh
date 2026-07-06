@@ -50,10 +50,24 @@ copy "$NM/katex/dist/katex.min.js"                  "$VENDOR/katex.min.js"
 copy "$NM/katex/dist/katex.min.css"                 "$VENDOR/katex.min.css"
 copy "$NM/katex/dist/contrib/auto-render.min.js"    "$VENDOR/auto-render.min.js"
 
-echo "==> copying KaTeX fonts (katex.min.css references fonts/ relatively)"
+echo "==> copying KaTeX fonts — woff2 only"
+# WKWebView on macOS 14+ always selects the woff2 source, so shipping the .woff
+# and .ttf variants too would only bloat the app bundle with files that are
+# never fetched at runtime. Keep woff2 and trim the other src entries from the
+# CSS below so it references only the files we ship.
 rm -rf "$VENDOR/fonts"
-cp -R "$NM/katex/dist/fonts" "$VENDOR/fonts"
-echo "    $NM/katex/dist/fonts -> $VENDOR/fonts ($(ls "$VENDOR/fonts" | wc -l | tr -d ' ') files)"
+mkdir -p "$VENDOR/fonts"
+cp "$NM/katex/dist/fonts/"*.woff2 "$VENDOR/fonts/"
+echo "    $NM/katex/dist/fonts/*.woff2 -> $VENDOR/fonts ($(ls "$VENDOR/fonts" | wc -l | tr -d ' ') files)"
+
+echo "==> trimming .woff/.ttf sources from katex.min.css (woff2-only bundle)"
+sed -E \
+  -e 's#,url\(fonts/[^)]*\.woff\) format\("woff"\)##g' \
+  -e 's#,url\(fonts/[^)]*\.ttf\) format\("truetype"\)##g' \
+  "$VENDOR/katex.min.css" > "$VENDOR/katex.min.css.tmp"
+mv "$VENDOR/katex.min.css.tmp" "$VENDOR/katex.min.css"
+remaining=$({ grep -oE 'format\("woff"\)|format\("truetype"\)' "$VENDOR/katex.min.css" || true; } | wc -l | tr -d ' ')
+echo "    non-woff2 font refs remaining in katex.min.css: $remaining (expected 0)"
 
 echo "==> copying mermaid (self-contained UMD bundle)"
 if [ -f "$NM/mermaid/dist/mermaid.min.js" ]; then

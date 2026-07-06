@@ -73,6 +73,10 @@ struct MarkdownWebView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        // Offline, read-only viewer: keep all website data in memory only, with
+        // no persistent on-disk cache/cookies/storage. This trims the process's
+        // memory + disk footprint and leaves nothing behind between sessions.
+        config.websiteDataStore = .nonPersistent()
         config.suppressesIncrementalRendering = false
         // Serve the bundled renderer through a custom scheme so it loads
         // correctly inside the App Sandbox (see BundleResourceSchemeHandler).
