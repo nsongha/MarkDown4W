@@ -121,6 +121,16 @@ struct ContentView: View {
             // Animate so the bar slides in (paired with FindBar's .transition).
             withAnimation(.easeOut(duration: 0.22)) { showFind = true }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .mdToggleEdit)) { _ in
+            // Only the active (key) window/tab should flip modes.
+            guard controlActiveState == .key else { return }
+            controller.toggle(quick: false)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .mdQuickPreview)) { _ in
+            // Only the active (key) window/tab should flip modes.
+            guard controlActiveState == .key else { return }
+            controller.toggle(quick: true)
+        }
         .onAppear {
             // Route controller toggles into `toggleMode`. `mode`/`flipDuration`
             // (@State) and `document` (@Binding) are property-wrapper–backed, so

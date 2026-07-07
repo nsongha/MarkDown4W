@@ -1,6 +1,6 @@
 import AppKit
 
-/// Installs a single app-wide local key-down monitor that dispatches the four
+/// Installs a single app-wide local key-down monitor that dispatches the
 /// customizable actions (`ShortcutAction`). One instance lives for the app's
 /// lifetime; the recorder temporarily suspends it via `isSuspended` while it
 /// captures a new key combination.
@@ -32,6 +32,8 @@ final class ShortcutMonitor {
             case .find:         NotificationCenter.default.post(name: .mdShowFind, object: nil)
             case .findNext:     NotificationCenter.default.post(name: .mdFindNext, object: nil)
             case .findPrevious: NotificationCenter.default.post(name: .mdFindPrevious, object: nil)
+            case .toggleEdit:   NotificationCenter.default.post(name: .mdToggleEdit, object: nil)
+            case .quickPreview: NotificationCenter.default.post(name: .mdQuickPreview, object: nil)
             }
             return nil   // consume matched events
         }
