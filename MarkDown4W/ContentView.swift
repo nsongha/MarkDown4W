@@ -166,6 +166,14 @@ struct ContentView: View {
                 EditorModeController.keyController = nil
             }
         }
+        // Window/tab close teardown: SwiftUI doesn't guarantee a `notKey`
+        // transition fires on a closing view, so clear the registry here too —
+        // otherwise ⌘F routes to a dead controller until the next key change.
+        .onDisappear {
+            if EditorModeController.keyController === controller {
+                EditorModeController.keyController = nil
+            }
+        }
         .onChange(of: mode) { _, newValue in
             controller.isRaw = newValue == .raw
             switch newValue {
