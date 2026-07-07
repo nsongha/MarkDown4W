@@ -10,7 +10,17 @@ final class EditorModeController: ObservableObject {
     /// Registered by `RawEditorView.makeNSView` so the flush (and Task 11's
     /// position sync) can reach the live editor coordinator.
     weak var rawCoordinator: RawEditorView.Coordinator?
+    /// Mirrors `ContentView`'s `mode` (Task 12) so `ShortcutMonitor` — which is
+    /// app-wide and has no SwiftUI environment access — can tell whether the
+    /// key window's document is in raw mode without new notification plumbing.
+    var isRaw: Bool = false
     func toggle(quick: Bool) { onToggle?(quick) }
+
+    /// The controller for the current key (active) window's document, if any.
+    /// `ContentView` keeps this in sync with `\.controlActiveState` the same
+    /// way it already gates the find/toggle notifications on `== .key` —
+    /// `ShortcutMonitor` reads it synchronously from its key-down monitor.
+    static weak var keyController: EditorModeController?
 }
 
 /// The main document view: a full-window markdown renderer, a native toolbar
@@ -143,6 +153,31 @@ struct ContentView: View {
             // storage on every invocation — nothing is snapshotted here, so no
             // stale-capture of the document binding.
             controller.onToggle = { quick in toggleMode(quick: quick) }
+            controller.isRaw = mode == .raw
+            if controlActiveState == .key { EditorModeController.keyController = controller }
+        }
+        // Keep the static key-window registry current (Task 12) — mirrors the
+        // `== .key` gating already used above for the find/toggle notifications,
+        // just also recorded for `ShortcutMonitor`'s synchronous read.
+        .onChange(of: controlActiveState) { _, newValue in
+            if newValue == .key {
+                EditorModeController.keyController = controller
+            } else if EditorModeController.keyController === controller {
+                EditorModeController.keyController = nil
+            }
+        }
+        .onChange(of: mode) { _, newValue in
+            controller.isRaw = newValue == .raw
+            switch newValue {
+            case .raw:
+                // Stale-bar hygiene: entering raw must not leave the custom
+                // find bar showing over the editor.
+                if showFind { withAnimation(.easeIn(duration: 0.2)) { showFind = false } }
+            case .rendered:
+                // Stale-bar hygiene: leaving raw must not leave the native
+                // find bar showing behind the rendered view.
+                controller.rawCoordinator?.performFind(.hideFindInterface)
+            }
         }
     }
 

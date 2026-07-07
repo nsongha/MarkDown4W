@@ -25,6 +25,26 @@ final class ShortcutMonitor {
             let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
             let like = NSEventLike(charsLower: chars, modifiersRaw: mods)
             guard let action = self.settings.action(matching: like) else { return event }
+            // Mode-aware find (Task 12): in raw mode, drive the NSTextView's
+            // native find bar directly rather than the custom one. There is no
+            // Find menu item in this app (`CommandGroup(replacing: .textEditing)`
+            // removed them — see `MarkDown4WApp`), so a bare ⌘F/⌘G/⇧⌘G key event
+            // never reaches `performTextFinderAction:` on its own; we call it
+            // ourselves via the raw editor's coordinator. Still consumed either
+            // way, so the menu-flash avoidance is unaffected.
+            if let rawCoordinator = EditorModeController.keyController.flatMap({ $0.isRaw ? $0.rawCoordinator : nil }) {
+                switch action {
+                case .find:         rawCoordinator.performFind(.showFindInterface)
+                case .findNext:     rawCoordinator.performFind(.nextMatch)
+                case .findPrevious: rawCoordinator.performFind(.previousMatch)
+                case .increaseSize: self.settings.increaseFont()
+                case .decreaseSize: self.settings.decreaseFont()
+                case .newTab:       self.onNewTab()
+                case .toggleEdit:   NotificationCenter.default.post(name: .mdToggleEdit, object: nil)
+                case .quickPreview: NotificationCenter.default.post(name: .mdQuickPreview, object: nil)
+                }
+                return nil
+            }
             switch action {
             case .increaseSize: self.settings.increaseFont()
             case .decreaseSize: self.settings.decreaseFont()

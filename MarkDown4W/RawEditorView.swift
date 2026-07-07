@@ -31,6 +31,10 @@ struct RawEditorView: NSViewRepresentable {
         tv.autoresizingMask = [.width]
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = true
+        // Native find: Task 12 routes ⌘F/⌘G/⇧⌘G here (instead of the custom
+        // find bar) whenever the raw editor is showing.
+        tv.usesFindBar = true
+        tv.isIncrementalSearchingEnabled = true
         context.coordinator.textView = tv
         controller.rawCoordinator = context.coordinator
         applyTheme(tv, scroll)
@@ -83,6 +87,20 @@ struct RawEditorView: NSViewRepresentable {
             if let tv = textView { text.wrappedValue = tv.string }
             commitDebouncer.flush()
             isEditing = false
+        }
+
+        /// Drive the raw editor's native find bar directly (Task 12). There is
+        /// no Find menu item in this app (see `MarkDown4WApp`'s
+        /// `CommandGroup(replacing: .textEditing)`), so a bare ⌘F key event
+        /// never reaches `performTextFinderAction:` through the normal
+        /// menu-key-equivalent path — `ShortcutMonitor` calls this directly
+        /// instead. `performTextFinderAction(_:)` reads `sender.tag` for the
+        /// `NSTextFinder.Action`, so a throwaway `NSMenuItem` carries it.
+        func performFind(_ action: NSTextFinder.Action) {
+            guard let tv = textView else { return }
+            let item = NSMenuItem()
+            item.tag = action.rawValue
+            tv.performTextFinderAction(item)
         }
 
         func topVisibleLineIndex() -> Int {
