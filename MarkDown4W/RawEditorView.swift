@@ -90,13 +90,14 @@ struct RawEditorView: NSViewRepresentable {
         }
 
         func scroll(toLineIndex line: Int) {
-            guard let tv = textView, let lm = tv.layoutManager, tv.textContainer != nil else { return }
+            guard let tv = textView, let lm = tv.layoutManager, tv.textContainer != nil,
+                  let scroll = tv.enclosingScrollView else { return }
             let offset = RawTextLineMath.characterOffset(forLineIndex: line, in: tv.string)
             let glyphIndex = lm.glyphIndexForCharacter(at: min(offset, (tv.string as NSString).length))
             let rect = lm.lineFragmentRect(forGlyphAt: min(glyphIndex, max(0, lm.numberOfGlyphs - 1)),
                                            effectiveRange: nil)
-            tv.enclosingScrollView?.contentView.scroll(to: NSPoint(x: 0, y: rect.minY))
-            tv.enclosingScrollView?.reflectScrolledClipView(tv.enclosingScrollView!.contentView)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: rect.minY))
+            scroll.reflectScrolledClipView(scroll.contentView)
         }
     }
 }
