@@ -104,7 +104,7 @@ struct ContentView: View {
             }
             .background(WindowConfigurator(resolvedTheme: resolvedTheme))
             .toolbar {
-                MarkdownToolbar()
+                MarkdownToolbar(isRaw: mode == .raw, onToggle: { controller.toggle(quick: false) })
             }
             // Themed, opaque toolbar background that SwiftUI cross-fades when the
             // shade changes — so the title bar matches each theme without snapping.
