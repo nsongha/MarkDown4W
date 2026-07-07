@@ -41,6 +41,11 @@ struct ContentView: View {
     /// (keyboard). Set by `toggleMode(quick:)` just before the animation.
     @State private var flipDuration: Double = 0.8
 
+    /// Monotonic flip token (Hazard 3, mash guard). Bumped at the start of every
+    /// `toggleMode`; an async completion that reads a stale token is a flip the
+    /// user has already superseded and must not act on. Deterministic — no polling.
+    @State private var flipEpoch: Int = 0
+
     /// The chosen shade ("light"/"sepia"/"dark"); "auto" resolves to light/dark
     /// against the live system appearance.
     private var resolvedTheme: String {
@@ -142,18 +147,66 @@ struct ContentView: View {
     }
 
     /// Flip between rendered and raw. Sets the transition duration first, then
-    /// animates. Raw→rendered flushes any pending debounced edit so the preview
-    /// reflects the latest keystrokes.
+    /// animates. Both directions map the outgoing surface's top source line into
+    /// the incoming surface. Raw→rendered flushes any pending debounced edit so
+    /// the preview (and the scroll target) reflects the latest keystrokes.
     func toggleMode(quick: Bool) {
         flipDuration = quick ? 0.25 : 0.8
+        // Hazard 3 (mash guard): claim a token for this flip. Any async
+        // continuation below runs only while it still owns the latest token, so
+        // a stale round-trip can't flip or scroll after the user flipped again.
+        flipEpoch += 1
+        let epoch = flipEpoch
+        let curve = Animation.timingCurve(0.16, 1, 0.3, 1, duration: flipDuration)
+
         switch mode {
         case .rendered:
-            withAnimation { mode = .raw }
+            // rendered → raw: read the rendered top block's source line, then flip
+            // and land the editor on it. topSourceLine is async (evaluateJavaScript);
+            // the completion may outlive a subsequent flip — hence the epoch guard.
+            webProxy.topSourceLine { line in
+                // Bail if superseded, or if we somehow aren't heading to raw anymore.
+                guard epoch == self.flipEpoch, self.mode == .rendered else { return }
+                withAnimation(curve) { self.mode = .raw }
+                // Hazard 1: RawEditorView is not in the hierarchy yet — its
+                // makeNSView (which registers `rawCoordinator`) runs when SwiftUI
+                // materializes it after this state change. `rawCoordinator` may be
+                // nil on the next runloop tick, so retry once on the tick after.
+                // Two bounded hops, no polling loop; still epoch-guarded.
+                self.scrollRawWhenReady(toLine: line, epoch: epoch, attempt: 0)
+            }
         case .raw:
-            // Flush pending edits so the preview reflects the latest keystrokes.
+            // Flush pending edits so the preview — and its source-line stamps —
+            // reflect the latest keystrokes before we read the target line.
             controller.rawCoordinator?.flushPendingCommit()
-            // TODO(Task 11): sync
-            withAnimation { mode = .rendered }
+            let line = controller.rawCoordinator?.topVisibleLineIndex() ?? 0
+            withAnimation(curve) { mode = .rendered }
+            // Hazard 2: the flushed `document.text` must reach MarkdownWebView
+            // (updateNSView → renderMarkdownB64) and the DOM must restamp before
+            // we scroll, or we'd target stale/absent nodes. renderMarkdown is
+            // synchronous DOM-wise but dispatched via async evaluateJavaScript, so
+            // we heuristically wait half the flip before scrolling. Residual race:
+            // on a very large document the render may not have landed by then and
+            // the scroll can miss (accepted — no JS completion bridge, out of
+            // scope). Still epoch-guarded against a superseding flip.
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(flipDuration * 0.5, 0.15)) {
+                guard epoch == self.flipEpoch, self.mode == .rendered else { return }
+                self.webProxy.scrollToSourceLine(line)
+            }
+        }
+    }
+
+    /// Scroll the raw editor to `line` once its coordinator has registered
+    /// (Hazard 1). Retries a single runloop hop if the coordinator isn't up yet;
+    /// bounded to two attempts, epoch-guarded, no polling.
+    private func scrollRawWhenReady(toLine line: Int, epoch: Int, attempt: Int) {
+        DispatchQueue.main.async {
+            guard epoch == self.flipEpoch, self.mode == .raw else { return }
+            if let coordinator = self.controller.rawCoordinator {
+                coordinator.scroll(toLineIndex: line)
+            } else if attempt < 1 {
+                self.scrollRawWhenReady(toLine: line, epoch: epoch, attempt: attempt + 1)
+            }
         }
     }
 }

@@ -38,6 +38,22 @@ final class WebViewProxy: ObservableObject {
         webView?.evaluateJavaScript("window.mdFindClear();", completionHandler: nil)
     }
 
+    /// Scroll the rendered document so the block stamped with `line` (a 1-based
+    /// source line) sits at the top. No-op if the page isn't ready.
+    func scrollToSourceLine(_ line: Int) {
+        webView?.evaluateJavaScript("window.scrollToSourceLine(\(line));", completionHandler: nil)
+    }
+
+    /// Read back the source line of the topmost visible block (0 when nothing is
+    /// stamped / the page isn't ready). Parses Int/NSNumber like `parse`.
+    func topSourceLine(_ completion: @escaping (Int) -> Void) {
+        guard let webView = webView else { completion(0); return }
+        webView.evaluateJavaScript("window.topSourceLine();") { value, _ in
+            let n = (value as? Int) ?? (value as? NSNumber)?.intValue ?? 0
+            completion(n)
+        }
+    }
+
     private static func parse(_ value: Any?) -> FindResult {
         guard let dict = value as? [String: Any] else { return .none }
         let total = (dict["count"] as? Int) ?? (dict["count"] as? NSNumber)?.intValue ?? 0
