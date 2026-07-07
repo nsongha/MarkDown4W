@@ -67,10 +67,21 @@ struct RawEditorView: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         private let text: Binding<String>
         private let commitDebouncer = Debouncer(delay: 1.0)
-        weak var textView: NSTextView?
+        weak var textView: NSTextView? {
+            didSet { installBoundaryObserversIfNeeded() }
+        }
         var isEditing = false
 
+        /// Block-based observer tokens for the three flush boundaries (window
+        /// resigns key, app resigns active, window closes). Torn down in
+        /// `deinit` — see `removeBoundaryObservers()`.
+        private var boundaryObservers: [NSObjectProtocol] = []
+
         init(text: Binding<String>) { self.text = text }
+
+        deinit {
+            removeBoundaryObservers()
+        }
 
         func textDidChange(_ notification: Notification) {
             guard let tv = textView else { return }
@@ -87,6 +98,52 @@ struct RawEditorView: NSViewRepresentable {
             if let tv = textView { text.wrappedValue = tv.string }
             commitDebouncer.flush()
             isEditing = false
+        }
+
+        /// Registers the boundary-flush observers once the text view (and thus
+        /// its eventual window) is known. `textView` is nil at `makeNSView`
+        /// construction time and the view isn't in a window yet, so we can't
+        /// scope `NSWindow` notifications to a specific window object up front.
+        /// Instead we observe with `object: nil` (all windows/app-wide) and
+        /// filter by identity (`notification.object === textView?.window`) —
+        /// the simplest reliable option available from a plain
+        /// `NSTextViewDelegate` coordinator with no `viewDidMoveToWindow` hook
+        /// to hang a just-in-time, window-scoped registration off of. The
+        /// filter re-reads `textView?.window` at notification time, so it
+        /// stays correct even though the window didn't exist when we
+        /// subscribed.
+        ///
+        /// All three notifications (`NSWindow.didResignKeyNotification`,
+        /// `NSApplication.willResignActiveNotification`,
+        /// `NSWindow.willCloseNotification`) are posted on the main thread by
+        /// AppKit, matching `Debouncer`'s main-thread-only contract
+        /// (`call`/`flush` assert `Thread.isMainThread`), so no dispatch hop
+        /// is needed before calling `flushPendingCommit()`.
+        private func installBoundaryObserversIfNeeded() {
+            guard boundaryObservers.isEmpty, textView != nil else { return }
+            let center = NotificationCenter.default
+
+            let resignKey = center.addObserver(forName: NSWindow.didResignKeyNotification,
+                                                object: nil, queue: .main) { [weak self] note in
+                guard let self, note.object as AnyObject? === self.textView?.window else { return }
+                self.flushPendingCommit()
+            }
+            let resignActive = center.addObserver(forName: NSApplication.willResignActiveNotification,
+                                                   object: nil, queue: .main) { [weak self] _ in
+                self?.flushPendingCommit()
+            }
+            let willClose = center.addObserver(forName: NSWindow.willCloseNotification,
+                                                object: nil, queue: .main) { [weak self] note in
+                guard let self, note.object as AnyObject? === self.textView?.window else { return }
+                self.flushPendingCommit()
+            }
+            boundaryObservers = [resignKey, resignActive, willClose]
+        }
+
+        private func removeBoundaryObservers() {
+            let center = NotificationCenter.default
+            boundaryObservers.forEach { center.removeObserver($0) }
+            boundaryObservers.removeAll()
         }
 
         /// Drive the raw editor's native find bar directly (Task 12). There is
