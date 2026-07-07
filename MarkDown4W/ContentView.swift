@@ -1,5 +1,18 @@
 import SwiftUI
 
+/// Per-window bridge the toolbar and shortcut monitor use to trigger a mode
+/// flip (mirroring how `WebViewProxy` bridges find), and to hand `toggleMode`
+/// a live handle to the raw editor's coordinator across the
+/// `NSViewRepresentable` boundary.
+final class EditorModeController: ObservableObject {
+    /// Set by `ContentView` in `.onAppear`; invoked by `toggle(quick:)`.
+    var onToggle: ((_ quick: Bool) -> Void)?
+    /// Registered by `RawEditorView.makeNSView` so the flush (and Task 11's
+    /// position sync) can reach the live editor coordinator.
+    weak var rawCoordinator: RawEditorView.Coordinator?
+    func toggle(quick: Bool) { onToggle?(quick) }
+}
+
 /// The main document view: a full-window markdown renderer, a native toolbar
 /// (single gear button), and an overlay find bar.
 struct ContentView: View {
@@ -7,13 +20,26 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.controlActiveState) private var controlActiveState
 
-    /// The document being viewed (read-only).
-    let document: MarkdownDocument
+    /// The document being viewed/edited. A two-way binding so raw-editor edits
+    /// flow back through the DocumentGroup for autosave — a `@State` copy would
+    /// silently break that path.
+    @Binding var document: MarkdownDocument
 
     /// Bridge to drive the web view's native find from the find bar.
     @StateObject private var webProxy = WebViewProxy()
 
+    /// Per-window controller the toolbar/shortcuts call to flip modes.
+    @StateObject private var controller = EditorModeController()
+
     @State private var showFind = false
+
+    /// Which surface is showing: the rendered preview or the raw editor.
+    enum ViewMode { case rendered, raw }
+    @State private var mode: ViewMode = .rendered
+
+    /// Duration of the flip transition: 0.8s deliberate (button) / 0.25s quick
+    /// (keyboard). Set by `toggleMode(quick:)` just before the animation.
+    @State private var flipDuration: Double = 0.8
 
     /// The chosen shade ("light"/"sepia"/"dark"); "auto" resolves to light/dark
     /// against the live system appearance.
@@ -31,12 +57,37 @@ struct ContentView: View {
         }
     }
 
+    /// A thin 1px stroke around the raw editor — mirrors `titlebarColor` but a
+    /// hair darker on light/sepia and a hair lighter on dark, so the editor
+    /// reads as a distinct, slightly recessed surface without a harsh line.
+    private var borderColor: Color {
+        switch resolvedTheme {
+        case "dark":  return Color(red: 0x3a/255, green: 0x3a/255, blue: 0x3a/255)
+        case "sepia": return Color(red: 0xd9/255, green: 0xcf/255, blue: 0xb6/255)
+        default:      return Color(red: 0xe2/255, green: 0xe0/255, blue: 0xda/255)
+        }
+    }
+
     var body: some View {
-        MarkdownWebView(markdown: document.text,
-                        bodyFont: settings.bodyFont,
-                        fontSizePx: settings.fontSizePx,
-                        theme: resolvedTheme,
-                        proxy: webProxy)
+        Group {
+            switch mode {
+            case .rendered:
+                MarkdownWebView(markdown: document.text,
+                                bodyFont: settings.bodyFont,
+                                fontSizePx: settings.fontSizePx,
+                                theme: resolvedTheme,
+                                proxy: webProxy)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            case .raw:
+                RawEditorView(text: $document.text,
+                              theme: resolvedTheme,
+                              codeFontSizePx: settings.fontSizePx,
+                              controller: controller)
+                    .overlay(Rectangle().stroke(borderColor, lineWidth: 1))
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .animation(.timingCurve(0.16, 1, 0.3, 1, duration: flipDuration), value: mode)
             // Respect the top safe area so content sits below the (opaque,
             // themed) toolbar; extend to the other edges.
             .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
@@ -69,6 +120,30 @@ struct ContentView: View {
             guard controlActiveState == .key else { return }
             // Animate so the bar slides in (paired with FindBar's .transition).
             withAnimation(.easeOut(duration: 0.22)) { showFind = true }
+        }
+        .onAppear {
+            // Route controller toggles into `toggleMode`. `mode`/`flipDuration`
+            // (@State) and `document` (@Binding) are property-wrapper–backed, so
+            // the captured view reads their *current* values through SwiftUI's
+            // storage on every invocation — nothing is snapshotted here, so no
+            // stale-capture of the document binding.
+            controller.onToggle = { quick in toggleMode(quick: quick) }
+        }
+    }
+
+    /// Flip between rendered and raw. Sets the transition duration first, then
+    /// animates. Raw→rendered flushes any pending debounced edit so the preview
+    /// reflects the latest keystrokes.
+    func toggleMode(quick: Bool) {
+        flipDuration = quick ? 0.25 : 0.8
+        switch mode {
+        case .rendered:
+            withAnimation { mode = .raw }
+        case .raw:
+            // Flush pending edits so the preview reflects the latest keystrokes.
+            controller.rawCoordinator?.flushPendingCommit()
+            // TODO(Task 11): sync
+            withAnimation { mode = .rendered }
         }
     }
 }

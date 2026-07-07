@@ -9,6 +9,10 @@ struct RawEditorView: NSViewRepresentable {
     @Binding var text: String
     let theme: String
     let codeFontSizePx: Int
+    /// Per-window controller; `makeNSView` registers this view's coordinator on
+    /// it so the toggle path can flush pending edits (and Task 11 can sync
+    /// scroll position) across the `NSViewRepresentable` boundary.
+    let controller: EditorModeController
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
@@ -28,6 +32,7 @@ struct RawEditorView: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = true
         context.coordinator.textView = tv
+        controller.rawCoordinator = context.coordinator
         applyTheme(tv, scroll)
         tv.string = text
         return scroll
