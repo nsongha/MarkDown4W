@@ -143,10 +143,65 @@ struct RawEditorView: NSViewRepresentable {
             }
             let willClose = center.addObserver(forName: NSWindow.willCloseNotification,
                                                 object: nil, queue: .main) { [weak self] note in
-                guard let self, note.object as AnyObject? === self.textView?.window else { return }
+                guard let self, let window = note.object as? NSWindow,
+                      window === self.textView?.window else { return }
                 self.flushPendingCommit()
+                self.persistOnCloseIfNeeded(window: window)
             }
             boundaryObservers = [resignKey, resignActive, willClose]
+        }
+
+        /// Guarantee the latest keystrokes are on disk before this window's
+        /// document tears down (B3 — data loss on an immediate ⌘W).
+        ///
+        /// Why the ordinary autosave path misses the edit: keystrokes commit to
+        /// the SwiftUI `@Binding` on a 1s debounce, and only *that* write marks
+        /// the DocumentGroup-backing `NSDocument` dirty. A ⌘W (or close-button)
+        /// close runs `NSDocument.canClose` — which is where autosave-in-place
+        /// happens — *before* `willCloseNotification` fires. If the user closes
+        /// inside the debounce window the document still looks clean at
+        /// `canClose`, so AppKit closes it without saving; by the time this
+        /// notification arrives the save decision is already past. Flushing the
+        /// binding here (done by the caller) fixes the in-memory model but is
+        /// too late for the automatic disk write.
+        ///
+        /// So we persist synchronously and directly. This runs on the main
+        /// thread during `-[NSWindow close]`, while the window still knows its
+        /// document's URL and the file is still reachable, and it completes
+        /// before the run loop returns — no async save that could be cut short
+        /// by deallocation, and no user-visible dialog.
+        ///
+        /// The target URL is taken from the backing `NSDocument` when reachable,
+        /// else from `window.representedURL` — which AppKit sets on every
+        /// document window (it drives the title-bar proxy icon) independently of
+        /// SwiftUI's private window-controller wiring, so the fix still lands
+        /// even if that private plumbing changes. The `NSDocument` is only
+        /// needed to clear the change count, so it stays optional.
+        ///
+        /// Correctness / no double-save: we compare the current editor text
+        /// against what is on disk and write only when they differ, so an
+        /// already-saved document is untouched. When we do write, we write the
+        /// exact current text atomically and clear the change count so the
+        /// backing `NSDocument` won't also flush stale content on the way out.
+        /// Any residual write from the normal path would be byte-identical
+        /// (the binding was just flushed to this same text), so there is no
+        /// interleaving that can corrupt the file.
+        private func persistOnCloseIfNeeded(window: NSWindow) {
+            guard let tv = textView else { return }
+            let doc = window.windowController?.document as? NSDocument
+            guard let url = doc?.fileURL ?? window.representedURL else { return }
+            let current = tv.string
+            // Skip the write when disk already matches (the common case: the
+            // debounce or an earlier flush already persisted this text).
+            if let onDisk = try? String(contentsOf: url, encoding: .utf8),
+               onDisk == current { return }
+            do {
+                try Data(current.utf8).write(to: url, options: .atomic)
+                doc?.updateChangeCount(.changeCleared)
+            } catch {
+                // Best-effort: if the direct write fails, leave the document
+                // dirty so any remaining AppKit save path can still try.
+            }
         }
 
         private func removeBoundaryObservers() {
