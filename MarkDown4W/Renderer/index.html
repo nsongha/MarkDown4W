@@ -117,12 +117,23 @@
       var token = tokens[idx];
       var info = token.info ? md.utils.unescapeAll(token.info).trim() : "";
       var lang = info.split(/\s+/g)[0];
+      // Both branches below build raw HTML strings by hand (the mermaid
+      // placeholder here, and the highlight.js <pre><code> markup produced
+      // inside the `highlight` callback above) rather than going through
+      // token.attrSet, so data-source-line has to be spliced into the
+      // opening <pre ...> tag manually. token.map is guaranteed here since
+      // fence tokens are always block-level with a source map.
+      var srcLineAttr = token.map ? ' data-source-line="' + token.map[0] + '"' : "";
       if (lang === "mermaid") {
         var src = token.content;
         var enc = md.utils.escapeHtml(src);
-        return '<pre class="mermaid" data-src="' + enc + '">' + enc + '</pre>\n';
+        return '<pre class="mermaid"' + srcLineAttr + ' data-src="' + enc + '">' + enc + '</pre>\n';
       }
-      return defaultFence(tokens, idx, options, env, self);
+      var rendered = defaultFence(tokens, idx, options, env, self);
+      if (srcLineAttr) {
+        rendered = rendered.replace(/^<pre/, '<pre' + srcLineAttr);
+      }
+      return rendered;
     };
 
     /* ---- small task-list plugin (read-only checkboxes) ---------------
@@ -172,6 +183,25 @@
       });
     }
     taskListPlugin(md);
+
+    /* ---- data-source-line: stamp block-level open tokens with their
+     * originating 0-based markdown source line (token.map[0]) so the Swift
+     * side can sync the editor caret <-> preview scroll position. Close
+     * tokens and inline tokens have map === null / nesting === -1 and are
+     * skipped. Runs as a core rule so it applies via the normal
+     * attrSet-based renderer for everything except the two manually-built
+     * HTML strings below (mermaid fence + highlight.js fence), which inject
+     * the attribute by hand since they bypass token rendering entirely. */
+    md.core.ruler.push("markdown4w-source-line", function (state) {
+      var tokens = state.tokens;
+      for (var i = 0; i < tokens.length; i++) {
+        var t = tokens[i];
+        if (t.map && t.block && t.nesting !== -1) {
+          t.attrSet("data-source-line", String(t.map[0]));
+        }
+      }
+      return true;
+    });
 
     /* ---- wrap tables for horizontal scroll on overflow --------------- */
     var defaultTableOpen = md.renderer.rules.table_open ||
@@ -351,6 +381,31 @@
       if (themeChanged) {
         rerenderMermaidForTheme(theme);
       }
+    };
+
+    /* ---------------------------------------------------------------- *
+     * Source-line sync: editor <-> preview scroll position. Queried live
+     * (not cached) since KaTeX/mermaid mutate #content after render, and
+     * [data-source-line] elements persist through those DOM transforms.
+     * ---------------------------------------------------------------- */
+    window.scrollToSourceLine = function (n) {
+      var els = document.querySelectorAll('#content [data-source-line]');
+      if (!els.length) return;
+      var best = null;
+      for (var i = 0; i < els.length; i++) {
+        var l = parseInt(els[i].getAttribute('data-source-line'), 10);
+        if (l <= n && (best === null || l > best.l)) best = { l: l, el: els[i] };
+      }
+      (best ? best.el : els[0]).scrollIntoView({ block: 'start' });
+    };
+    window.topSourceLine = function () {
+      var els = document.querySelectorAll('#content [data-source-line]');
+      var chosen = 0, bestTop = -Infinity;
+      for (var i = 0; i < els.length; i++) {
+        var r = els[i].getBoundingClientRect();
+        if (r.top <= 8 && r.top > bestTop) { bestTop = r.top; chosen = parseInt(els[i].getAttribute('data-source-line'), 10); }
+      }
+      return chosen;
     };
 
     /* ---------------------------------------------------------------- *

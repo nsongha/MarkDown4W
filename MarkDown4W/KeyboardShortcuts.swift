@@ -6,6 +6,8 @@ extension Notification.Name {
     static let mdShowFind = Notification.Name("net.songha.MarkDown4W.showFind")
     static let mdFindNext = Notification.Name("net.songha.MarkDown4W.findNext")
     static let mdFindPrevious = Notification.Name("net.songha.MarkDown4W.findPrevious")
+    static let mdToggleEdit = Notification.Name("net.songha.MarkDown4W.toggleEdit")
+    static let mdQuickPreview = Notification.Name("net.songha.MarkDown4W.quickPreview")
 }
 
 /// User-customizable actions, shown and rebindable in the Keyboard Shortcuts editor.
@@ -16,6 +18,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     case findNext
     case findPrevious
     case newTab
+    case toggleEdit
+    case quickPreview
 
     var id: String { rawValue }
 
@@ -28,6 +32,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .findNext:     return "Find Next"
         case .findPrevious: return "Find Previous"
         case .newTab:       return "New Tab"
+        case .toggleEdit:   return "Toggle Edit / Rendered"
+        case .quickPreview: return "Quick Preview Flip"
         }
     }
 
@@ -40,6 +46,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .findNext:     return KeyShortcut(key: "g", modifiers: [.command])
         case .findPrevious: return KeyShortcut(key: "g", modifiers: [.command, .shift])
         case .newTab:       return KeyShortcut(key: "t", modifiers: [.command])
+        case .toggleEdit:   return KeyShortcut(key: "/", modifiers: [.command])
+        case .quickPreview: return KeyShortcut(key: "\t", modifiers: [.option])
         }
     }
 }

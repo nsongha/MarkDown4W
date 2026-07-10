@@ -41,6 +41,21 @@ targets:
       path: MarkDown4W/MarkDown4W.entitlements
       properties:
         com.apple.security.app-sandbox: true
-        com.apple.security.files.user-selected.read-only: true
+        com.apple.security.files.user-selected.read-write: true
         # Required for WKWebView's web-content process to run under the sandbox.
         com.apple.security.network.client: true
+    scheme:
+      testTargets:
+        - MarkDown4WTests
+  MarkDown4WTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - MarkDown4WTests
+    dependencies:
+      - target: MarkDown4W
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: net.songha.MarkDown4WTests
+        GENERATE_INFOPLIST_FILE: "YES"

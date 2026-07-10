@@ -12,8 +12,8 @@ struct MarkDown4WApp: App {
     static let shortcutsWindowID = "shortcuts"
 
     var body: some Scene {
-        DocumentGroup(viewing: MarkdownDocument.self) { file in
-            ContentView(document: file.document)
+        DocumentGroup(newDocument: MarkdownDocument()) { file in
+            ContentView(document: file.$document)
                 .environmentObject(settings)
         }
         .commands {

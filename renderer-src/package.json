@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "vendor": "./build-vendor.sh",
-    "validate": "node validate.mjs"
+    "validate": "node validate.mjs",
+    "test:sourceline": "node sourceline.test.mjs"
   },
   "dependencies": {
     "@highlightjs/cdn-assets": "11.11.1",

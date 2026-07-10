@@ -1,5 +1,28 @@
 import SwiftUI
 
+/// Per-window bridge the toolbar and shortcut monitor use to trigger a mode
+/// flip (mirroring how `WebViewProxy` bridges find), and to hand `toggleMode`
+/// a live handle to the raw editor's coordinator across the
+/// `NSViewRepresentable` boundary.
+final class EditorModeController: ObservableObject {
+    /// Set by `ContentView` in `.onAppear`; invoked by `toggle(quick:)`.
+    var onToggle: ((_ quick: Bool) -> Void)?
+    /// Registered by `RawEditorView.makeNSView` so the flush (and Task 11's
+    /// position sync) can reach the live editor coordinator.
+    weak var rawCoordinator: RawEditorView.Coordinator?
+    /// Mirrors `ContentView`'s `mode` (Task 12) so `ShortcutMonitor` — which is
+    /// app-wide and has no SwiftUI environment access — can tell whether the
+    /// key window's document is in raw mode without new notification plumbing.
+    var isRaw: Bool = false
+    func toggle(quick: Bool) { onToggle?(quick) }
+
+    /// The controller for the current key (active) window's document, if any.
+    /// `ContentView` keeps this in sync with `\.controlActiveState` the same
+    /// way it already gates the find/toggle notifications on `== .key` —
+    /// `ShortcutMonitor` reads it synchronously from its key-down monitor.
+    static weak var keyController: EditorModeController?
+}
+
 /// The main document view: a full-window markdown renderer, a native toolbar
 /// (single gear button), and an overlay find bar.
 struct ContentView: View {
@@ -7,13 +30,42 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.controlActiveState) private var controlActiveState
 
-    /// The document being viewed (read-only).
-    let document: MarkdownDocument
+    /// The document being viewed/edited. A two-way binding so raw-editor edits
+    /// flow back through the DocumentGroup for autosave — a `@State` copy would
+    /// silently break that path.
+    @Binding var document: MarkdownDocument
 
     /// Bridge to drive the web view's native find from the find bar.
     @StateObject private var webProxy = WebViewProxy()
 
+    /// Per-window controller the toolbar/shortcuts call to flip modes.
+    @StateObject private var controller = EditorModeController()
+
     @State private var showFind = false
+
+    /// Which surface is showing: the rendered preview or the raw editor.
+    enum ViewMode { case rendered, raw }
+    @State private var mode: ViewMode = .rendered
+
+    /// Duration of the flip transition: 0.8s deliberate (button) / 0.25s quick
+    /// (keyboard). Set by `toggleMode(quick:)` just before the animation.
+    @State private var flipDuration: Double = 0.8
+
+    /// Vertical travel (points) of the cross-fade slide — roughly two text
+    /// lines (T2). The incoming surface rises from `+flipSlide` to 0 while
+    /// fading in; the outgoing surface sinks from 0 to `+flipSlide` while
+    /// fading out.
+    private let flipSlide: CGFloat = 40
+
+    /// Monotonic flip token (Hazard 3, mash guard). Bumped at the start of every
+    /// `toggleMode`; an async completion that reads a stale token is a flip the
+    /// user has already superseded and must not act on. Deterministic — no polling.
+    @State private var flipEpoch: Int = 0
+
+    /// Snapshot of `document.text` taken when flipping rendered→raw. Fed to the
+    /// hidden webview while the raw editor is showing so debounce commits don't
+    /// re-render invisible content (see the ZStack comment in `body`).
+    @State private var frozenMarkdown: String = ""
 
     /// The chosen shade ("light"/"sepia"/"dark"); "auto" resolves to light/dark
     /// against the live system appearance.
@@ -31,12 +83,56 @@ struct ContentView: View {
         }
     }
 
+    /// A thin 1px stroke around the raw editor — mirrors `titlebarColor` but a
+    /// hair darker on light/sepia and a hair lighter on dark, so the editor
+    /// reads as a distinct, slightly recessed surface without a harsh line.
+    private var borderColor: Color {
+        switch resolvedTheme {
+        case "dark":  return Color(red: 0x3a/255, green: 0x3a/255, blue: 0x3a/255)
+        case "sepia": return Color(red: 0xd9/255, green: 0xcf/255, blue: 0xb6/255)
+        default:      return Color(red: 0xe2/255, green: 0xe0/255, blue: 0xda/255)
+        }
+    }
+
     var body: some View {
-        MarkdownWebView(markdown: document.text,
-                        bodyFont: settings.bodyFont,
-                        fontSizePx: settings.fontSizePx,
-                        theme: resolvedTheme,
-                        proxy: webProxy)
+        // Both surfaces stay mounted (B1/B2): a ZStack cross-fades them via
+        // opacity + a small vertical slide instead of a structural
+        // insertion/removal. Keeping the WKWebView and NSTextView alive across
+        // flips stops the window frame from snapping to a re-mounted view's
+        // intrinsic size (B1) and preserves the editor's NSUndoManager history
+        // (B2). Visibility is driven purely by modifiers; `allowsHitTesting`
+        // and `accessibilityHidden` keep the hidden surface from stealing
+        // mouse, VoiceOver, or hit-tested scroll events, and explicit
+        // first-responder management (see `onChange(of: mode)`) keeps key
+        // events — including ⌘Z — routed to whichever surface is showing.
+        ZStack {
+            // While the raw editor is showing, the webview's input is FROZEN at
+            // the flip-time snapshot. Both surfaces staying mounted means every
+            // 1s debounce commit would otherwise reach the hidden webview and
+            // trigger a full re-render (markdown parse + KaTeX/mermaid) of
+            // content nobody can see. Feeding it `frozenMarkdown` while hidden
+            // keeps updateNSView's change-detection a no-op; the fresh
+            // `document.text` flows in exactly once, at the raw→rendered flip.
+            MarkdownWebView(markdown: mode == .rendered ? document.text : frozenMarkdown,
+                            bodyFont: settings.bodyFont,
+                            fontSizePx: settings.fontSizePx,
+                            theme: resolvedTheme,
+                            proxy: webProxy)
+                .opacity(mode == .rendered ? 1 : 0)
+                .offset(y: mode == .rendered ? 0 : flipSlide)
+                .allowsHitTesting(mode == .rendered)
+                .accessibilityHidden(mode != .rendered)
+
+            RawEditorView(text: $document.text,
+                          theme: resolvedTheme,
+                          codeFontSizePx: settings.fontSizePx,
+                          controller: controller)
+                .overlay(Rectangle().stroke(borderColor, lineWidth: 1))
+                .opacity(mode == .raw ? 1 : 0)
+                .offset(y: mode == .raw ? 0 : flipSlide)
+                .allowsHitTesting(mode == .raw)
+                .accessibilityHidden(mode != .raw)
+        }
             // Respect the top safe area so content sits below the (opaque,
             // themed) toolbar; extend to the other edges.
             .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
@@ -53,7 +149,7 @@ struct ContentView: View {
             }
             .background(WindowConfigurator(resolvedTheme: resolvedTheme))
             .toolbar {
-                MarkdownToolbar()
+                MarkdownToolbar(isRaw: mode == .raw, onToggle: { controller.toggle(quick: false) })
             }
             // Themed, opaque toolbar background that SwiftUI cross-fades when the
             // shade changes — so the title bar matches each theme without snapping.
@@ -69,6 +165,147 @@ struct ContentView: View {
             guard controlActiveState == .key else { return }
             // Animate so the bar slides in (paired with FindBar's .transition).
             withAnimation(.easeOut(duration: 0.22)) { showFind = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .mdToggleEdit)) { _ in
+            // Only the active (key) window/tab should flip modes.
+            guard controlActiveState == .key else { return }
+            controller.toggle(quick: false)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .mdQuickPreview)) { _ in
+            // Only the active (key) window/tab should flip modes.
+            guard controlActiveState == .key else { return }
+            controller.toggle(quick: true)
+        }
+        .onAppear {
+            // Route controller toggles into `toggleMode`. `mode`/`flipDuration`
+            // (@State) and `document` (@Binding) are property-wrapper–backed, so
+            // the captured view reads their *current* values through SwiftUI's
+            // storage on every invocation — nothing is snapshotted here, so no
+            // stale-capture of the document binding.
+            controller.onToggle = { quick in toggleMode(quick: quick) }
+            controller.isRaw = mode == .raw
+            if controlActiveState == .key { EditorModeController.keyController = controller }
+        }
+        // Keep the static key-window registry current (Task 12) — mirrors the
+        // `== .key` gating already used above for the find/toggle notifications,
+        // just also recorded for `ShortcutMonitor`'s synchronous read.
+        .onChange(of: controlActiveState) { _, newValue in
+            if newValue == .key {
+                EditorModeController.keyController = controller
+            } else if EditorModeController.keyController === controller {
+                EditorModeController.keyController = nil
+            }
+        }
+        // Window/tab close teardown: SwiftUI doesn't guarantee a `notKey`
+        // transition fires on a closing view, so clear the registry here too —
+        // otherwise ⌘F routes to a dead controller until the next key change.
+        .onDisappear {
+            if EditorModeController.keyController === controller {
+                EditorModeController.keyController = nil
+            }
+        }
+        .onChange(of: mode) { _, newValue in
+            controller.isRaw = newValue == .raw
+            switch newValue {
+            case .raw:
+                // Stale-bar hygiene: entering raw must not leave the custom
+                // find bar showing over the editor.
+                if showFind { withAnimation(.easeIn(duration: 0.2)) { showFind = false } }
+                // Both surfaces are always mounted now (ZStack), so SwiftUI no
+                // longer auto-focuses a freshly-inserted editor. Make the text
+                // view first responder so keystrokes — and ⌘Z/⇧⌘Z, which route
+                // through the responder chain's undoManager — reach it (B2).
+                // Deferred a tick so it lands after SwiftUI's own update
+                // transaction rather than being overridden inside it.
+                DispatchQueue.main.async { controller.rawCoordinator?.focusEditor() }
+            case .rendered:
+                // Stale-bar hygiene: leaving raw must not leave the native
+                // find bar showing behind the rendered view.
+                controller.rawCoordinator?.performFind(.hideFindInterface)
+                // Move first responder off the (now-hidden) editor to the web
+                // view so the hidden NSTextView can't keep eating key events.
+                DispatchQueue.main.async {
+                    if let web = webProxy.webView { web.window?.makeFirstResponder(web) }
+                }
+            }
+        }
+    }
+
+    /// Flip between rendered and raw. Sets the transition duration first, then
+    /// animates. Both directions map the outgoing surface's top source line into
+    /// the incoming surface. Raw→rendered flushes any pending debounced edit so
+    /// the preview (and the scroll target) reflects the latest keystrokes.
+    func toggleMode(quick: Bool) {
+        flipDuration = quick ? 0.25 : 0.8
+        // Hazard 3 (mash guard): claim a token for this flip. Any async
+        // continuation below runs only while it still owns the latest token, so
+        // a stale round-trip can't flip or scroll after the user flipped again.
+        flipEpoch += 1
+        let epoch = flipEpoch
+        let curve = Animation.timingCurve(0.16, 1, 0.3, 1, duration: flipDuration)
+
+        switch mode {
+        case .rendered:
+            // rendered → raw: read the rendered top block's source line, then flip
+            // and land the editor on it. topSourceLine is async (evaluateJavaScript);
+            // the completion may outlive a subsequent flip — hence the epoch guard.
+            webProxy.topSourceLine { line in
+                // Bail if superseded, or if we somehow aren't heading to raw anymore.
+                guard epoch == self.flipEpoch, self.mode == .rendered else { return }
+                // Freeze the webview's input at this snapshot for the duration of
+                // raw mode (it currently equals document.text, so no re-render).
+                self.frozenMarkdown = self.document.text
+                withAnimation(curve) { self.mode = .raw }
+                // Hazard 1: RawEditorView is not in the hierarchy yet — its
+                // makeNSView (which registers `rawCoordinator`) runs when SwiftUI
+                // materializes it after this state change. `rawCoordinator` may be
+                // nil on the next runloop tick, so retry once on the tick after.
+                // Two bounded hops, no polling loop; still epoch-guarded.
+                self.scrollRawWhenReady(toLine: line, epoch: epoch, attempt: 0)
+            }
+        case .raw:
+            // Flush pending edits so the preview — and its source-line stamps —
+            // reflect the latest keystrokes before we read the target line.
+            controller.rawCoordinator?.flushPendingCommit()
+            let line = controller.rawCoordinator?.topVisibleLineIndex() ?? 0
+            withAnimation(curve) { mode = .rendered }
+            // Hazard 2: the flushed `document.text` must reach MarkdownWebView
+            // (updateNSView → renderMarkdownB64) and the DOM must restamp before
+            // we scroll, or we'd target stale/absent nodes. renderMarkdown is
+            // synchronous DOM-wise but dispatched via async evaluateJavaScript, so
+            // we heuristically wait half the flip before scrolling. Residual race:
+            // on a very large document the render may not have landed by then and
+            // the scroll can miss (accepted — no JS completion bridge, out of
+            // scope). Still epoch-guarded against a superseding flip.
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(flipDuration * 0.5, 0.15)) {
+                guard epoch == self.flipEpoch, self.mode == .rendered else { return }
+                self.webProxy.scrollToSourceLine(line)
+                // P1: the web view is always mounted, and its input unfreezes to
+                // the flushed `document.text` the moment `mode` flips — so the
+                // re-render starts at animation start, not on a fresh page load.
+                // Re-issue the scroll once the flip settles: on a large document
+                // the DOM restamp may only have landed by animation end, and a
+                // second idempotent scroll costs nothing while noticeably
+                // tightening the landing. Still epoch-guarded (no completion bridge).
+                DispatchQueue.main.asyncAfter(deadline: .now() + max(self.flipDuration * 0.5, 0.1)) {
+                    guard epoch == self.flipEpoch, self.mode == .rendered else { return }
+                    self.webProxy.scrollToSourceLine(line)
+                }
+            }
+        }
+    }
+
+    /// Scroll the raw editor to `line` once its coordinator has registered
+    /// (Hazard 1). Retries a single runloop hop if the coordinator isn't up yet;
+    /// bounded to two attempts, epoch-guarded, no polling.
+    private func scrollRawWhenReady(toLine line: Int, epoch: Int, attempt: Int) {
+        DispatchQueue.main.async {
+            guard epoch == self.flipEpoch, self.mode == .raw else { return }
+            if let coordinator = self.controller.rawCoordinator {
+                coordinator.scroll(toLineIndex: line)
+            } else if attempt < 1 {
+                self.scrollRawWhenReady(toLine: line, epoch: epoch, attempt: attempt + 1)
+            }
         }
     }
 }
