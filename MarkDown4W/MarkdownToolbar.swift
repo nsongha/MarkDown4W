@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Toolbar content for the document window: a leading button that toggles
-/// between the rendered preview and raw editor, and a trailing gear button at
-/// the trailing edge that opens a popover with all display controls. The
+/// Toolbar content for the document window: a mode-toggle button that sits to
+/// the trailing side of the document title (rendered ⟷ raw), and a gear button
+/// at the trailing edge that opens a popover with all display controls. The
 /// window keeps its native (system) title.
 struct MarkdownToolbar: ToolbarContent {
     @EnvironmentObject private var settings: AppSettings
@@ -10,11 +10,16 @@ struct MarkdownToolbar: ToolbarContent {
 
     /// Whether the raw editor is currently showing (vs. the rendered preview).
     var isRaw: Bool
-    /// Invoked when the leading toggle button is pressed.
+    /// Invoked when the toggle button is pressed.
     var onToggle: () -> Void
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
+        // `.automatic` places the item after the title (which sits at the
+        // leading edge on macOS) and before `.primaryAction`, so the toggle
+        // reads to the RIGHT of the filename rather than at the far leading
+        // edge where `.navigation` put it (T1). It shares the trailing cluster
+        // with the gear, appearing just to its left by declaration order.
+        ToolbarItem(placement: .automatic) {
             Button(action: onToggle) {
                 Label(isRaw ? "Show Rendered" : "Edit Raw",
                       systemImage: isRaw ? "eye" : "square.and.pencil")
