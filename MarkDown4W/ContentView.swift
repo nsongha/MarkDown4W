@@ -119,7 +119,25 @@ struct ContentView: View {
                             bodyFont: settings.bodyFont,
                             fontSizePx: settings.fontSizePx,
                             theme: resolvedTheme,
-                            proxy: webProxy)
+                            proxy: webProxy,
+                            // Quick edit: toggle line N of the source when a
+                            // rendered checkbox is clicked. Only the rendered
+                            // surface can fire this (the raw editor has
+                            // hit-testing off), so no mode gate is needed. On a
+                            // desync (line no longer holds a marker — e.g. the
+                            // raw text was edited meanwhile) we return nil, which
+                            // the Coordinator turns into a corrective re-render.
+                            onCheckboxToggle: { line, checked in
+                                guard let newText = TaskListToggle.toggle(
+                                    line: line, checked: checked, in: document.text
+                                ) else { return nil }
+                                // Binding write → autosave flows through the
+                                // DocumentGroup as with any edit. The Coordinator
+                                // records newText as already-pushed so this write
+                                // does NOT trigger a scroll-resetting re-render.
+                                document.text = newText
+                                return newText
+                            })
                 // iOS-sheet depth cue: the page recedes to 90% while the editor
                 // slides in over it, and springs back to 100% on return.
                 .scaleEffect(mode == .rendered ? 1.0 : 0.9)

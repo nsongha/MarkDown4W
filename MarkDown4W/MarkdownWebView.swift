@@ -62,6 +62,21 @@ final class WebViewProxy: ObservableObject {
     }
 }
 
+/// Thin weak forwarder for `WKScriptMessageHandler`. `WKUserContentController`
+/// retains its message handlers STRONGLY, so registering the Coordinator
+/// directly would form a retain cycle (controller → handler → … → web view →
+/// coordinator) that leaks a whole web view per window. This proxy is what the
+/// controller retains; it forwards to the Coordinator through a weak reference,
+/// so the cycle is broken and the web view deallocates with its window.
+final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var delegate: WKScriptMessageHandler?
+    init(delegate: WKScriptMessageHandler) { self.delegate = delegate }
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage) {
+        delegate?.userContentController(userContentController, didReceive: message)
+    }
+}
+
 /// Hosts the bundled HTML renderer (`Renderer/index.html`) in a `WKWebView`
 /// and drives it via JavaScript.
 ///
@@ -82,6 +97,14 @@ struct MarkdownWebView: NSViewRepresentable {
     let theme: String
     /// Bridge for the find bar; receives the web-view reference on creation.
     var proxy: WebViewProxy? = nil
+    /// Quick edit: called when a task-list checkbox is toggled in the rendered
+    /// view. `line` is the 0-based source line of the item; `checked` is the
+    /// box's NEW state. Returns the new full markdown text if the source line
+    /// held a toggleable marker, or `nil` on a desync (no marker to flip). The
+    /// Coordinator uses the return value to suppress a re-render (see
+    /// `didReceive`). Only the rendered surface can fire this — the raw editor
+    /// has hit-testing disabled — so no mode gating is needed here.
+    var onCheckboxToggle: ((_ line: Int, _ checked: Bool) -> String?)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -98,6 +121,12 @@ struct MarkdownWebView: NSViewRepresentable {
         // correctly inside the App Sandbox (see BundleResourceSchemeHandler).
         config.setURLSchemeHandler(context.coordinator.schemeHandler,
                                    forURLScheme: BundleResourceSchemeHandler.scheme)
+
+        // Quick edit bridge: register the checkbox message handler via a weak
+        // proxy so the strongly-retaining WKUserContentController can't pin the
+        // Coordinator (and thus the web view) alive — see WeakScriptMessageHandler.
+        let weakHandler = WeakScriptMessageHandler(delegate: context.coordinator)
+        config.userContentController.add(weakHandler, name: "md4wCheckbox")
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
@@ -123,6 +152,9 @@ struct MarkdownWebView: NSViewRepresentable {
         coordinator.latestBodyFont = bodyFont
         coordinator.latestFontSizePx = fontSizePx
         coordinator.latestTheme = theme
+        // Refresh the quick-edit callback each update; the struct (and its
+        // captured binding) is recreated on every SwiftUI pass.
+        coordinator.onCheckboxToggle = onCheckboxToggle
 
         guard coordinator.isLoaded else { return }
 
@@ -186,13 +218,15 @@ struct MarkdownWebView: NSViewRepresentable {
 
     // MARK: Coordinator
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         /// Serves bundled renderer assets via the custom scheme.
         let schemeHandler = BundleResourceSchemeHandler()
         /// True once the page has finished its initial load.
         var isLoaded = false
         /// Last markdown actually pushed to the page (change-detection).
         var lastPushedMarkdown: String?
+        /// Quick-edit callback, refreshed by `updateNSView` each pass.
+        var onCheckboxToggle: ((_ line: Int, _ checked: Bool) -> String?)?
 
         // Latest values from SwiftUI, used for the initial post-load push.
         var latestMarkdown: String = ""
@@ -226,6 +260,49 @@ struct MarkdownWebView: NSViewRepresentable {
             }
             // Allow the initial load and in-page "#anchor" scrolls.
             decisionHandler(.allow)
+        }
+
+        /// Quick edit: a task-list checkbox was toggled in the rendered view.
+        /// Validate the payload, apply the toggle, and manage re-rendering.
+        func userContentController(_ userContentController: WKUserContentController,
+                                   didReceive message: WKScriptMessage) {
+            guard message.name == "md4wCheckbox",
+                  let body = message.body as? [String: Any],
+                  let line = (body["line"] as? Int) ?? (body["line"] as? NSNumber)?.intValue,
+                  line >= 0,
+                  let checked = (body["checked"] as? Bool) ?? (body["checked"] as? NSNumber)?.boolValue
+            else { return }
+
+            // WKScriptMessageHandler callbacks are delivered on the main thread,
+            // so we run synchronously here — this is REQUIRED for the re-render
+            // suppression below to be race-free (the binding write and the
+            // lastPushedMarkdown update must both complete before SwiftUI's next
+            // updateNSView runs; an async hop would let updateNSView interleave).
+            let newText = onCheckboxToggle?(line, checked)
+
+            if let newText = newText {
+                // SUCCESS. onCheckboxToggle already wrote `newText` into the
+                // document binding, which schedules an updateNSView. Record it
+                // as already-pushed NOW, synchronously, so that when
+                // updateNSView runs it finds markdown == lastPushedMarkdown and
+                // skips renderMarkdown — preserving the page scroll. The DOM
+                // checkbox is already in its new state natively, so no DOM
+                // mutation is needed. This ordering is the whole point of the
+                // closure's return value.
+                lastPushedMarkdown = newText
+            } else {
+                // DESYNC. The line no longer holds a toggleable marker (e.g. the
+                // user edited the raw text since this preview was stamped). The
+                // closure did NOT change the binding, so no updateNSView is
+                // scheduled — clearing state alone wouldn't repaint. Force a
+                // corrective re-render from the authoritative markdown so the
+                // DOM checkbox (which the user just flipped) snaps back to the
+                // source's truth.
+                if let webView = message.webView {
+                    lastPushedMarkdown = latestMarkdown
+                    MarkdownWebView.renderMarkdown(latestMarkdown, in: webView)
+                }
+            }
         }
 
         /// Recover if the web content process is terminated (e.g. under memory
