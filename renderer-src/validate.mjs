@@ -62,7 +62,7 @@ md.core.ruler.after("inline", "markdown4w-task-lists", (state) => {
     first.content = m[2];
     const box = new state.Token("html_inline", "", 0);
     box.content =
-      '<input class="task-list-item-checkbox" type="checkbox" disabled' +
+      '<input class="task-list-item-checkbox" type="checkbox"' +
       (checked ? " checked" : "") + "> ";
     children.unshift(box);
     tokens[i - 2].attrJoin("class", "task-list-item");
@@ -87,7 +87,13 @@ check("contains <table", html.includes("<table"));
 check("contains <pre", html.includes("<pre"));
 check(
   "contains a task-list checkbox",
-  /<input[^>]*type="checkbox"[^>]*disabled/.test(html)
+  /<input[^>]*class="task-list-item-checkbox"[^>]*type="checkbox"/.test(html)
+);
+// Quick edit: checkboxes must be INTERACTIVE — no `disabled` attribute, or the
+// rendered click/change never fires and the write-back path is dead.
+check(
+  "task-list checkbox is NOT disabled",
+  !/<input[^>]*class="task-list-item-checkbox"[^>]*disabled/.test(html)
 );
 check(
   "contains a mermaid block placeholder",

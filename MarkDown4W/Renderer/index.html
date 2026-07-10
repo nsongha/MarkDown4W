@@ -136,8 +136,10 @@
       return rendered;
     };
 
-    /* ---- small task-list plugin (read-only checkboxes) ---------------
-     * Turns "- [ ]" / "- [x]" leading list items into disabled checkboxes.
+    /* ---- small task-list plugin (interactive checkboxes) -------------
+     * Turns "- [ ]" / "- [x]" leading list items into checkboxes. The boxes
+     * are NOT disabled: clicking one toggles it natively and the change
+     * listener below writes the edit back to the .md source (quick edit).
      * Operates on the token stream so it composes with the rest of md.    */
     function taskListPlugin(mdInst) {
       mdInst.core.ruler.after("inline", "markdown4w-task-lists", function (state) {
@@ -162,9 +164,9 @@
           // strip the "[ ] " marker from the visible text
           first.content = m[2];
 
-          // build a disabled checkbox token
+          // build an interactive checkbox token (no `disabled`)
           var box = new state.Token("html_inline", "", 0);
-          box.content = '<input class="task-list-item-checkbox" type="checkbox" disabled' +
+          box.content = '<input class="task-list-item-checkbox" type="checkbox"' +
             (checked ? " checked" : "") + "> ";
           children.unshift(box);
 
@@ -183,6 +185,31 @@
       });
     }
     taskListPlugin(md);
+
+    /* ---- quick edit: task-checkbox write-back -----------------------
+     * A single delegated `change` listener on #content (checkboxes are
+     * re-created on every render, so per-input listeners would leak/miss).
+     * On toggle, walk up to the nearest [data-source-line] ancestor — the
+     * <li>/<p> open tokens are stamped with the item's start line — parse it,
+     * and post { line, checked } to the Swift host. No other DOM mutation:
+     * the checkbox already reflects its new state natively; Swift rewrites the
+     * source line and (via change-detection) suppresses a full re-render.
+     * Guarded for the handler's absence so the page still works standalone. */
+    document.getElementById("content").addEventListener("change", function (ev) {
+      var box = ev.target;
+      if (!box || box.nodeName !== "INPUT" ||
+          !box.classList.contains("task-list-item-checkbox")) return;
+      var node = box.closest("[data-source-line]");
+      if (!node) return;
+      var line = parseInt(node.getAttribute("data-source-line"), 10);
+      if (isNaN(line)) return;
+      try {
+        window.webkit.messageHandlers.md4wCheckbox.postMessage({
+          line: line,
+          checked: !!box.checked
+        });
+      } catch (e) { /* not hosted in the app — no-op */ }
+    });
 
     /* ---- data-source-line: stamp block-level open tokens with their
      * originating 0-based markdown source line (token.map[0]) so the Swift

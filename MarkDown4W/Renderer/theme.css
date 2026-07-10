@@ -253,7 +253,8 @@ li.task-list-item {
 li.task-list-item input[type="checkbox"] {
   margin: 0 0.5em 0 0;
   vertical-align: middle;
-  cursor: default;
+  /* Interactive (quick edit): clicking toggles + writes back to the source. */
+  cursor: pointer;
 }
 
 /* ---- Code -------------------------------------------------------------- */
