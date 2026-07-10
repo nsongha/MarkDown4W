@@ -1,1 +1,1 @@
-A beautiful, native macOS reader for Markdown. Tables, code, math and diagrams — rendered instantly and fully offline. No accounts, no tracking.
+A feather-light, native Markdown reader that now edits too — raw source, autosave, zero toolbars. Tables, code, math and diagrams, fully offline.

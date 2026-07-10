@@ -94,12 +94,12 @@ const shots = [
     fontSizePx: 18,
     markdown: `# Read Markdown, beautifully
 
-**MarkDown4W** is a native macOS reader for Markdown files. It opens like
-Preview — one window per file — and renders everything *instantly*, fully
-**offline**.
+**MarkDown4W** is a native macOS reader — and now editor — for Markdown
+files. It opens like Preview, one window per file, and renders everything
+*instantly*, fully **offline**.
 
-> View-only by design. No clutter, no editing mode, no distractions —
-> just your document, looking its best.
+> Tidy by design. Editing hides until you ask, then it's raw Markdown the
+> way the ancients intended — monospaced, literal, toolbar-free.
 
 ## Why you'll like it
 
@@ -117,8 +117,8 @@ Preview — one window per file — and renders everything *instantly*, fully
     fontSizePx: 17,
     markdown: `## Tables & task lists
 
-Full GitHub Flavored Markdown — aligned tables, zebra striping, and read-only
-task checkboxes.
+Full GitHub Flavored Markdown — aligned tables, zebra striping, and task
+checkboxes you can tick right on the page (the `[x]` lands in the file).
 
 | Feature          | Status | Notes              |
 |------------------|:------:|--------------------|

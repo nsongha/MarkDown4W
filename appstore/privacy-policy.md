@@ -1,9 +1,9 @@
 # Privacy Policy — MarkDown4W
 
-_Last updated: 2026-06-27_
+_Last updated: 2026-07-07_
 
-MarkDown4W is a view-only Markdown reader for macOS. It is designed to be private
-by default.
+MarkDown4W is a Markdown reader and editor for macOS. It is designed to be
+private by default.
 
 ## Data we collect
 
@@ -17,9 +17,10 @@ data or usage information.
 
 ## Your files
 
-MarkDown4W only reads the Markdown (`.md`) files you explicitly open. The app runs
-in the macOS App Sandbox with read-only access limited to files you select. Your
-document content never leaves your machine.
+MarkDown4W only reads and writes the Markdown (`.md`) files you explicitly open.
+The app runs in the macOS App Sandbox with access limited to files you select;
+edits are saved back only to those same files. Your document content never
+leaves your machine.
 
 ## External links
 

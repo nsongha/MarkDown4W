@@ -71,7 +71,7 @@ Ký hiệu: ✅ đã xong · ⬜ cần bạn làm · 🤖 Claude đã/có thể 
 ## 7. Submit for review
 - ⬜ Trong app record → chọn build vừa upload.
 - ⬜ Điền "App Review Information" (tên, email, phone liên hệ; app không cần login).
-- ⬜ Notes for review: ghi rõ "View-only Markdown viewer, fully offline, no account".
+- ⬜ Notes for review: ghi rõ "Markdown viewer + minimal raw edit mode, fully offline, no account".
 - ⬜ **Add for Review → Submit**.
 - ⬜ Apple duyệt thường 1–3 ngày. Nếu bị từ chối, xem lý do trong Resolution Center.
 
@@ -84,8 +84,8 @@ Ký hiệu: ✅ đã xong · ⬜ cần bạn làm · 🤖 Claude đã/có thể 
 ## Ghi chú kỹ thuật / rủi ro có thể gặp khi review
 - **WKWebView + JS bundled**: hoàn toàn hợp lệ; JS chạy offline từ bundle, không tải
   remote code → không vi phạm guideline 2.5.2.
-- **Entitlements**: chỉ `app-sandbox` + `files.user-selected.read-only` → tối thiểu,
-  an toàn cho review.
+- **Entitlements**: chỉ `app-sandbox` + `files.user-selected.read-write` (+ `network.client`
+  cho WebContent process) → tối thiểu cho một editor, an toàn cho review.
 - **Bản quyền thư viện JS**: đã liệt kê ở `THIRD_PARTY.md` (đều là giấy phép permissive).
 - **Tên app trùng**: "MarkDown4W" nên kiểm tra App Store xem có app trùng tên gây nhầm
   lẫn không (hiếm). Nếu cần, dùng tên hiển thị khác trong `listing.md`.

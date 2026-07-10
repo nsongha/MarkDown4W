@@ -1,6 +1,13 @@
-MarkDown4W is a native macOS app for reading Markdown (.md) files — beautiful, smooth, and fast. It opens like Preview or TextEdit: one window per file, double-click in Finder or use File ▸ Open.
+MarkDown4W is a native macOS app for reading and editing Markdown (.md) files — beautiful, smooth, and feather-light. It opens like Preview or TextEdit: one window per file, double-click in Finder or use File ▸ Open.
 
-View-only by design. Editing is intentionally out of scope, so the app stays focused, fast, and distraction-free.
+Tidy by design. The window is the document — no sidebars, no ribbons, no clutter. And when you need to edit, you edit the way the ancients intended: raw monospaced text, * and # in plain sight, and not a formatting toolbar for miles.
+
+RAW EDIT MODE
+• One button (or ⌘/) flips the page over to the raw Markdown source
+• Autosaves in place — no Save button, no "unsaved changes" prompts, native undo/redo
+• The flip keeps your place: the same part of the document, both directions
+• Tick task-list checkboxes right in the rendered view — [x] lands in the file
+• No rich text, no typography controls. You type characters; they stay characters
 
 COMPLETE MARKDOWN RENDERING
 • GitHub Flavored Markdown: headings, lists, bold/italic, links, images, blockquotes, tables, strikethrough, and task lists
@@ -12,7 +19,7 @@ READABLE BY DEFAULT
 • Comfortable reading column and generous line height
 • Body font: System (SF Pro), New York, Georgia, or Helvetica Neue
 • Adjustable text size
-• Theme: Light, Dark, or Auto (follows the system appearance)
+• Theme: Light, Sepia, Dark, or Auto (follows the system appearance)
 • Settings persist across launches and apply instantly
 
 PRIVATE & OFFLINE
