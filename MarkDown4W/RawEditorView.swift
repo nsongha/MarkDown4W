@@ -71,6 +71,11 @@ struct RawEditorView: NSViewRepresentable {
             didSet { installBoundaryObserversIfNeeded() }
         }
         var isEditing = false
+        /// True once the user has actually typed in this window. Gates the
+        /// close-time persist: an untouched document must NEVER be rewritten —
+        /// files with non-UTF-8 bytes are opened via a lossy decode, and writing
+        /// that decode back would corrupt the original bytes.
+        private var didEditThisSession = false
 
         /// Block-based observer tokens for the three flush boundaries (window
         /// resigns key, app resigns active, window closes). Torn down in
@@ -86,6 +91,7 @@ struct RawEditorView: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let tv = textView else { return }
             isEditing = true
+            didEditThisSession = true
             let snapshot = tv.string
             commitDebouncer.call { [weak self] in
                 self?.text.wrappedValue = snapshot
@@ -188,6 +194,10 @@ struct RawEditorView: NSViewRepresentable {
         /// interleaving that can corrupt the file.
         private func persistOnCloseIfNeeded(window: NSWindow) {
             guard let tv = textView else { return }
+            // Only ever write if the user actually edited in this window.
+            // Without this gate, closing an untouched non-UTF-8 file would
+            // rewrite it from the lossy decode and corrupt the original bytes.
+            guard didEditThisSession else { return }
             let doc = window.windowController?.document as? NSDocument
             guard let url = doc?.fileURL ?? window.representedURL else { return }
             let current = tv.string
@@ -199,8 +209,10 @@ struct RawEditorView: NSViewRepresentable {
                 try Data(current.utf8).write(to: url, options: .atomic)
                 doc?.updateChangeCount(.changeCleared)
             } catch {
-                // Best-effort: if the direct write fails, leave the document
-                // dirty so any remaining AppKit save path can still try.
+                // If the direct write fails there is no remaining save path
+                // (canClose is already past) — log so the failure is diagnosable.
+                NSLog("MarkDown4W: close-time persist failed for %@: %@",
+                      url.path, String(describing: error))
             }
         }
 

@@ -62,6 +62,11 @@ struct ContentView: View {
     /// user has already superseded and must not act on. Deterministic — no polling.
     @State private var flipEpoch: Int = 0
 
+    /// Snapshot of `document.text` taken when flipping rendered→raw. Fed to the
+    /// hidden webview while the raw editor is showing so debounce commits don't
+    /// re-render invisible content (see the ZStack comment in `body`).
+    @State private var frozenMarkdown: String = ""
+
     /// The chosen shade ("light"/"sepia"/"dark"); "auto" resolves to light/dark
     /// against the live system appearance.
     private var resolvedTheme: String {
@@ -101,7 +106,14 @@ struct ContentView: View {
         // first-responder management (see `onChange(of: mode)`) keeps key
         // events — including ⌘Z — routed to whichever surface is showing.
         ZStack {
-            MarkdownWebView(markdown: document.text,
+            // While the raw editor is showing, the webview's input is FROZEN at
+            // the flip-time snapshot. Both surfaces staying mounted means every
+            // 1s debounce commit would otherwise reach the hidden webview and
+            // trigger a full re-render (markdown parse + KaTeX/mermaid) of
+            // content nobody can see. Feeding it `frozenMarkdown` while hidden
+            // keeps updateNSView's change-detection a no-op; the fresh
+            // `document.text` flows in exactly once, at the raw→rendered flip.
+            MarkdownWebView(markdown: mode == .rendered ? document.text : frozenMarkdown,
                             bodyFont: settings.bodyFont,
                             fontSizePx: settings.fontSizePx,
                             theme: resolvedTheme,
@@ -240,6 +252,9 @@ struct ContentView: View {
             webProxy.topSourceLine { line in
                 // Bail if superseded, or if we somehow aren't heading to raw anymore.
                 guard epoch == self.flipEpoch, self.mode == .rendered else { return }
+                // Freeze the webview's input at this snapshot for the duration of
+                // raw mode (it currently equals document.text, so no re-render).
+                self.frozenMarkdown = self.document.text
                 withAnimation(curve) { self.mode = .raw }
                 // Hazard 1: RawEditorView is not in the hierarchy yet — its
                 // makeNSView (which registers `rawCoordinator`) runs when SwiftUI
@@ -265,13 +280,13 @@ struct ContentView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + max(flipDuration * 0.5, 0.15)) {
                 guard epoch == self.flipEpoch, self.mode == .rendered else { return }
                 self.webProxy.scrollToSourceLine(line)
-                // P1: the web view is now always mounted, so the flushed text
-                // re-rendered as soon as the binding changed (before the flip
-                // even started) rather than on a fresh page load. Re-issue the
-                // scroll once the flip settles: on a large document the DOM
-                // restamp may only have landed by animation end, and a second
-                // idempotent scroll costs nothing while noticeably tightening
-                // the landing. Still epoch-guarded (no completion bridge).
+                // P1: the web view is always mounted, and its input unfreezes to
+                // the flushed `document.text` the moment `mode` flips — so the
+                // re-render starts at animation start, not on a fresh page load.
+                // Re-issue the scroll once the flip settles: on a large document
+                // the DOM restamp may only have landed by animation end, and a
+                // second idempotent scroll costs nothing while noticeably
+                // tightening the landing. Still epoch-guarded (no completion bridge).
                 DispatchQueue.main.asyncAfter(deadline: .now() + max(self.flipDuration * 0.5, 0.1)) {
                     guard epoch == self.flipEpoch, self.mode == .rendered else { return }
                     self.webProxy.scrollToSourceLine(line)
