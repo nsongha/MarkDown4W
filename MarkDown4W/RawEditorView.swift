@@ -37,6 +37,11 @@ struct RawEditorView: NSViewRepresentable {
         tv.autoresizingMask = [.width]
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = true
+        // Start off stage: mode is always .rendered at window open, and a
+        // transparent-but-present text view would register cursor rects that
+        // flicker-fight the webview (see setSurfaceHidden). ContentView
+        // unhides this surface when flipping to raw.
+        scroll.isHidden = true
         // Native find: Task 12 routes ⌘F/⌘G/⇧⌘G here (instead of the custom
         // find bar) whenever the raw editor is showing.
         tv.usesFindBar = true
@@ -159,6 +164,15 @@ struct RawEditorView: NSViewRepresentable {
         func focusEditor() {
             guard let tv = textView else { return }
             tv.window?.makeFirstResponder(tv)
+        }
+
+        /// Truly hide/show the editor (AppKit `isHidden`, not SwiftUI opacity).
+        /// A transparent-but-present NSTextView still registers cursor rects and
+        /// tracking areas, which fight the webview's cursor (arrow ⟷ I-beam
+        /// flicker). Layout keeps working while hidden, so pre-positioning via
+        /// `scroll(toLineIndex:)` before the reveal is fine.
+        func setSurfaceHidden(_ hidden: Bool) {
+            textView?.enclosingScrollView?.isHidden = hidden
         }
 
         /// Registers the boundary-flush observers once the text view (and thus
