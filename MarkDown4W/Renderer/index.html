@@ -385,6 +385,17 @@
 
       var root = document.documentElement;
 
+      // animate:false = this tab isn't visible (background window tab). Its
+      // compositor is suspended, so a CSS cross-fade would only REPLAY when
+      // the tab is next shown — suppress transitions so the new theme lands
+      // instantly and the tab is already settled when the user arrives.
+      var animate = settings.animate !== false;
+      if (!animate) root.classList.add("theme-instant");
+      // rAF is throttled while hidden, so a background tab's cleanup below may
+      // still be pending when this tab becomes frontmost again — clear the
+      // suppression up front on any animated apply.
+      else root.classList.remove("theme-instant");
+
       root.style.setProperty("--font-body", BODY_FONTS[bodyKey] || BODY_FONTS.system);
       root.style.setProperty("--font-code", CODE_FONTS[codeKey] || CODE_FONTS.sfmono);
       if (typeof size === "number" && isFinite(size) && size > 0) {
@@ -407,6 +418,18 @@
       currentTheme = theme;
       if (themeChanged) {
         rerenderMermaidForTheme(theme);
+      }
+
+      if (!animate) {
+        // Flush the new styles while transitions are disabled, then re-enable
+        // them a couple of frames later so FUTURE changes (made while this tab
+        // is frontmost) animate normally.
+        void root.offsetHeight;
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            root.classList.remove("theme-instant");
+          });
+        });
       }
     };
 
