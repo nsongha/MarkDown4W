@@ -1,1 +1,6 @@
-Initial release.
+Raw edit mode — edit Markdown like a primordial dev:
+• Flip to the raw source with one button, ⌘/, or a quick ⌥Tab peek
+• Autosave in place — no Save button, no prompts, native undo/redo
+• The flip keeps your place in the document, both directions
+• Tick task-list checkboxes right in the rendered view
+• Same tidy window: editing hides until you ask for it

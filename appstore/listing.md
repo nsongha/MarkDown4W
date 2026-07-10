@@ -11,15 +11,16 @@ Bản nháp nội dung trang App Store. Có cả tiếng Anh (ngôn ngữ chính
 > Nếu muốn dễ tìm hơn có thể cân nhắc: `MarkDown4W — MD Viewer` (22).
 
 ## Subtitle (≤30)
-- EN: `Fast, private Markdown viewer` (28)
-- VI: `Xem Markdown nhanh, riêng tư` (27)
+- EN: `Read & write Markdown, tidy` (27)
+- VI: `Đọc & sửa Markdown, gọn nhẹ` (27)
 
 ## Promotional Text (≤170, sửa được mọi lúc không cần review lại)
 - EN:
-  `A beautiful, native macOS reader for Markdown. Tables, code, math and diagrams —
-  rendered instantly and fully offline. No accounts, no tracking.`
+  `A feather-light, native Markdown reader that now edits too — raw source,
+  autosave, zero toolbars. Tables, code, math and diagrams, fully offline.`
 - VI:
-  `Trình đọc Markdown gốc cho macOS: bảng, code, công thức và sơ đồ — hiển thị tức
+  `Trình đọc Markdown gốc, nhẹ tênh — giờ sửa được luôn: nguồn thô, tự lưu, không
+  toolbar. Bảng, code, công thức, sơ đồ — hoàn toàn offline.` (cũ: hiển thị tức
   thì, hoàn toàn offline. Không tài khoản, không theo dõi.`
 
 ## Keywords (≤100, phân cách bằng dấu phẩy, KHÔNG để khoảng trắng sau dấu phẩy)
@@ -33,8 +34,10 @@ MarkDown4W is a native macOS app for reading Markdown (.md) files — beautiful,
 smooth, and fast. It opens like Preview or TextEdit: one window per file,
 double-click in Finder or use File ▸ Open.
 
-View-only by design. Editing is intentionally out of scope, so the app stays
-focused, fast, and distraction-free.
+Tidy by design. The window is the document — no sidebars, no ribbons, no
+clutter. And when you need to edit, you edit the way the ancients intended:
+raw monospaced text, * and # in plain sight, and not a formatting toolbar
+for miles.
 
 COMPLETE MARKDOWN RENDERING
 • GitHub Flavored Markdown: headings, lists, bold/italic, links, images,
@@ -61,12 +64,13 @@ macOS 14 (Sonoma) or later.
 
 ### VI
 ```
-MarkDown4W là ứng dụng gốc cho macOS để đọc tệp Markdown (.md) — đẹp, mượt và
+MarkDown4W là ứng dụng gốc cho macOS để đọc và sửa tệp Markdown (.md) — đẹp, mượt và
 nhanh. Mở giống như Preview hay TextEdit: mỗi tệp một cửa sổ, nhấp đúp trong
 Finder hoặc dùng File ▸ Open.
 
-Thiết kế chỉ để xem. Cố tình không có chức năng chỉnh sửa, nhờ vậy ứng dụng luôn
-gọn, nhanh và tập trung.
+Gọn gàng là tôn chỉ. Cửa sổ chính là tài liệu — không sidebar, không ribbon,
+không gì thừa. Còn khi cần sửa, bạn sửa như dân dev thời nguyên thủy: chữ mono
+thô, * và # hiện nguyên hình, tuyệt không một nút định dạng nào trong tầm mắt.
 
 HIỂN THỊ MARKDOWN ĐẦY ĐỦ
 • GitHub Flavored Markdown: tiêu đề, danh sách, in đậm/nghiêng, liên kết, ảnh,

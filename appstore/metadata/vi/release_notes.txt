@@ -1,1 +1,6 @@
-Phiên bản đầu tiên.
+Chế độ sửa thô — sửa Markdown như dân dev thời nguyên thủy:
+• Lật sang nguồn thô bằng một nút, ⌘/, hoặc liếc nhanh với ⌥Tab
+• Tự lưu tại chỗ — không nút Save, không hộp thoại, undo/redo chuẩn
+• Lật qua lại vẫn đứng đúng đoạn đang xem, cả hai chiều
+• Tick checkbox công việc ngay trên trang đang đọc
+• Cửa sổ vẫn gọn nguyên: chế độ sửa chỉ hiện khi bạn gọi

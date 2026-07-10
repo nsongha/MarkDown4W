@@ -1,1 +1,1 @@
-View-only Markdown viewer. Fully offline; no account, no login, no network access to user content. Open any .md file (e.g. the bundled sample) to see rendering.
+Markdown viewer with a minimal raw-source edit mode (toolbar Edit button or Cmd+/; plain-text editing of the opened file, autosaved in place). Fully offline; no account, no login, no network access to user content. Open any .md file (e.g. the bundled sample) to see rendering and editing.

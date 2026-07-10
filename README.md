@@ -5,18 +5,24 @@ smooth, and feather-light. Complete Markdown rendering, a minimal raw-source
 edit mode with autosave, four reading themes, switchable fonts and text size,
 native window tabs, find-in-page, and customizable keyboard shortcuts.
 
-> Editing stays minimal by design: flip to the raw source and just type.
-> No formatting toolbar, no rich text — `*`, `#`, and `>` stay literal.
+> Editing here works the way our ancestors intended: raw monospaced text,
+> `*` and `#` in plain sight, and not a formatting toolbar for miles.
+> The UI stays tidy — editing hides until you ask for it.
 
 ## Features
 
 - **Native macOS, document-based.** Open `.md` files from Finder (double-click)
   or `File ▸ Open`. Multiple files open as **native window tabs**, like
   Safari/TextEdit. Recent files supported.
-- **Minimal raw edit mode.** Flip between the rendered view and the raw
-  markdown source (toolbar button, `⌘/`, or `⌥Tab` for a quick peek). Edits
-  **autosave in place** — no Save button, no prompts — with native undo/redo,
-  and the flip lands on the same part of the document in both directions.
+- **Raw edit mode — Markdown like a primordial dev.** Hit `Edit` (or `⌘/`,
+  or `⌥Tab` for a quick peek) and the page recedes to reveal the raw source:
+  monospaced, literal, gloriously button-free. Type; it **autosaves in
+  place** — no Save button, no prompts — with native undo/redo. Flip back and
+  you land on the same part of the document, both directions. Two rows of
+  ribbon buttons were harmed in the making of exactly nothing.
+- **Quick edits without leaving the page.** Task-list checkboxes are clickable
+  right in the rendered view — a tick writes `[x]` back into the file, no
+  mode switch, no scroll jump.
 - **Complete Markdown rendering**
   - GitHub Flavored Markdown: headings, lists, **bold**/*italic*, links, images,
     blockquotes, tables, ~~strikethrough~~, and task lists
