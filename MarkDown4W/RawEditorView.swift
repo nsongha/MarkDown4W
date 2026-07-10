@@ -100,6 +100,15 @@ struct RawEditorView: NSViewRepresentable {
             isEditing = false
         }
 
+        /// Make the text view first responder so keystrokes (and ⌘Z/⇧⌘Z via the
+        /// responder chain's undoManager) reach it. Called by `ContentView` when
+        /// the raw surface becomes visible — both surfaces stay mounted under the
+        /// ZStack, so SwiftUI no longer auto-focuses a freshly-inserted editor.
+        func focusEditor() {
+            guard let tv = textView else { return }
+            tv.window?.makeFirstResponder(tv)
+        }
+
         /// Registers the boundary-flush observers once the text view (and thus
         /// its eventual window) is known. `textView` is nil at `makeNSView`
         /// construction time and the view isn't in a window yet, so we can't

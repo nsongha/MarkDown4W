@@ -51,6 +51,12 @@ struct ContentView: View {
     /// (keyboard). Set by `toggleMode(quick:)` just before the animation.
     @State private var flipDuration: Double = 0.8
 
+    /// Vertical travel (points) of the cross-fade slide — roughly two text
+    /// lines (T2). The incoming surface rises from `+flipSlide` to 0 while
+    /// fading in; the outgoing surface sinks from 0 to `+flipSlide` while
+    /// fading out.
+    private let flipSlide: CGFloat = 40
+
     /// Monotonic flip token (Hazard 3, mash guard). Bumped at the start of every
     /// `toggleMode`; an async completion that reads a stale token is a flip the
     /// user has already superseded and must not act on. Deterministic — no polling.
@@ -84,25 +90,37 @@ struct ContentView: View {
     }
 
     var body: some View {
-        Group {
-            switch mode {
-            case .rendered:
-                MarkdownWebView(markdown: document.text,
-                                bodyFont: settings.bodyFont,
-                                fontSizePx: settings.fontSizePx,
-                                theme: resolvedTheme,
-                                proxy: webProxy)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            case .raw:
-                RawEditorView(text: $document.text,
-                              theme: resolvedTheme,
-                              codeFontSizePx: settings.fontSizePx,
-                              controller: controller)
-                    .overlay(Rectangle().stroke(borderColor, lineWidth: 1))
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
+        // Both surfaces stay mounted (B1/B2): a ZStack cross-fades them via
+        // opacity + a small vertical slide instead of a structural
+        // insertion/removal. Keeping the WKWebView and NSTextView alive across
+        // flips stops the window frame from snapping to a re-mounted view's
+        // intrinsic size (B1) and preserves the editor's NSUndoManager history
+        // (B2). Visibility is driven purely by modifiers; `allowsHitTesting`
+        // and `accessibilityHidden` keep the hidden surface from stealing
+        // mouse, VoiceOver, or hit-tested scroll events, and explicit
+        // first-responder management (see `onChange(of: mode)`) keeps key
+        // events — including ⌘Z — routed to whichever surface is showing.
+        ZStack {
+            MarkdownWebView(markdown: document.text,
+                            bodyFont: settings.bodyFont,
+                            fontSizePx: settings.fontSizePx,
+                            theme: resolvedTheme,
+                            proxy: webProxy)
+                .opacity(mode == .rendered ? 1 : 0)
+                .offset(y: mode == .rendered ? 0 : flipSlide)
+                .allowsHitTesting(mode == .rendered)
+                .accessibilityHidden(mode != .rendered)
+
+            RawEditorView(text: $document.text,
+                          theme: resolvedTheme,
+                          codeFontSizePx: settings.fontSizePx,
+                          controller: controller)
+                .overlay(Rectangle().stroke(borderColor, lineWidth: 1))
+                .opacity(mode == .raw ? 1 : 0)
+                .offset(y: mode == .raw ? 0 : flipSlide)
+                .allowsHitTesting(mode == .raw)
+                .accessibilityHidden(mode != .raw)
         }
-        .animation(.timingCurve(0.16, 1, 0.3, 1, duration: flipDuration), value: mode)
             // Respect the top safe area so content sits below the (opaque,
             // themed) toolbar; extend to the other edges.
             .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
@@ -181,10 +199,22 @@ struct ContentView: View {
                 // Stale-bar hygiene: entering raw must not leave the custom
                 // find bar showing over the editor.
                 if showFind { withAnimation(.easeIn(duration: 0.2)) { showFind = false } }
+                // Both surfaces are always mounted now (ZStack), so SwiftUI no
+                // longer auto-focuses a freshly-inserted editor. Make the text
+                // view first responder so keystrokes — and ⌘Z/⇧⌘Z, which route
+                // through the responder chain's undoManager — reach it (B2).
+                // Deferred a tick so it lands after SwiftUI's own update
+                // transaction rather than being overridden inside it.
+                DispatchQueue.main.async { controller.rawCoordinator?.focusEditor() }
             case .rendered:
                 // Stale-bar hygiene: leaving raw must not leave the native
                 // find bar showing behind the rendered view.
                 controller.rawCoordinator?.performFind(.hideFindInterface)
+                // Move first responder off the (now-hidden) editor to the web
+                // view so the hidden NSTextView can't keep eating key events.
+                DispatchQueue.main.async {
+                    if let web = webProxy.webView { web.window?.makeFirstResponder(web) }
+                }
             }
         }
     }
@@ -235,6 +265,17 @@ struct ContentView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + max(flipDuration * 0.5, 0.15)) {
                 guard epoch == self.flipEpoch, self.mode == .rendered else { return }
                 self.webProxy.scrollToSourceLine(line)
+                // P1: the web view is now always mounted, so the flushed text
+                // re-rendered as soon as the binding changed (before the flip
+                // even started) rather than on a fresh page load. Re-issue the
+                // scroll once the flip settles: on a large document the DOM
+                // restamp may only have landed by animation end, and a second
+                // idempotent scroll costs nothing while noticeably tightening
+                // the landing. Still epoch-guarded (no completion bridge).
+                DispatchQueue.main.asyncAfter(deadline: .now() + max(self.flipDuration * 0.5, 0.1)) {
+                    guard epoch == self.flipEpoch, self.mode == .rendered else { return }
+                    self.webProxy.scrollToSourceLine(line)
+                }
             }
         }
     }
