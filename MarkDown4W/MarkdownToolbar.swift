@@ -17,14 +17,21 @@ struct MarkdownToolbar: ToolbarContent {
         // `.automatic` places the item after the title (which sits at the
         // leading edge on macOS) and before `.primaryAction`, so the toggle
         // reads to the RIGHT of the filename rather than at the far leading
-        // edge where `.navigation` put it (T1). It shares the trailing cluster
-        // with the gear, appearing just to its left by declaration order.
+        // edge where `.navigation` put it (T1). `.titleAndIcon` keeps the text
+        // visible so the button reads as its own control, distinct from the
+        // icon-only gear beside it.
         ToolbarItem(placement: .automatic) {
             Button(action: onToggle) {
-                Label(isRaw ? "Show Rendered" : "Edit Raw",
+                Label(isRaw ? "Done" : "Edit",
                       systemImage: isRaw ? "eye" : "square.and.pencil")
+                    .labelStyle(.titleAndIcon)
             }
             .help(isRaw ? "Show rendered view" : "Edit raw markdown")
+        }
+        // Fixed gap so the mode button and the gear read as two separate
+        // controls instead of one merged cluster.
+        ToolbarItem(placement: .automatic) {
+            Color.clear.frame(width: 12, height: 1)
         }
         ToolbarItem(placement: .primaryAction) {
             Button {

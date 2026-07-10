@@ -51,11 +51,10 @@ struct ContentView: View {
     /// (keyboard). Set by `toggleMode(quick:)` just before the animation.
     @State private var flipDuration: Double = 0.8
 
-    /// Vertical travel (points) of the cross-fade slide — roughly two text
-    /// lines (T2). The incoming surface rises from `+flipSlide` to 0 while
-    /// fading in; the outgoing surface sinks from 0 to `+flipSlide` while
-    /// fading out.
-    private let flipSlide: CGFloat = 40
+    /// Vertical travel (points) of the raw editor's slide — about one text
+    /// line. Only the editor animates: it rises from `+flipSlide` to 0 while
+    /// fading in over the stationary rendered view, and sinks back on exit.
+    private let flipSlide: CGFloat = 20
 
     /// Monotonic flip token (Hazard 3, mash guard). Bumped at the start of every
     /// `toggleMode`; an async completion that reads a stale token is a flip the
@@ -113,19 +112,24 @@ struct ContentView: View {
             // content nobody can see. Feeding it `frozenMarkdown` while hidden
             // keeps updateNSView's change-detection a no-op; the fresh
             // `document.text` flows in exactly once, at the raw→rendered flip.
+            // The rendered surface stays put — no fade, no slide. The raw
+            // editor animates in over it (below in this ZStack), which reads
+            // as "the editor arrives / departs" rather than two views swapping.
             MarkdownWebView(markdown: mode == .rendered ? document.text : frozenMarkdown,
                             bodyFont: settings.bodyFont,
                             fontSizePx: settings.fontSizePx,
                             theme: resolvedTheme,
                             proxy: webProxy)
-                .opacity(mode == .rendered ? 1 : 0)
-                .offset(y: mode == .rendered ? 0 : flipSlide)
+                // iOS-sheet depth cue: the page recedes to 90% while the editor
+                // slides in over it, and springs back to 100% on return.
+                .scaleEffect(mode == .rendered ? 1.0 : 0.9)
                 .allowsHitTesting(mode == .rendered)
                 .accessibilityHidden(mode != .rendered)
 
             RawEditorView(text: $document.text,
                           theme: resolvedTheme,
                           codeFontSizePx: settings.fontSizePx,
+                          bodyFont: settings.bodyFont,
                           controller: controller)
                 .overlay(Rectangle().stroke(borderColor, lineWidth: 1))
                 .opacity(mode == .raw ? 1 : 0)
