@@ -28,10 +28,17 @@ struct MarkdownToolbar: ToolbarContent {
             }
             .help(isRaw ? "Show rendered view" : "Edit raw markdown")
         }
-        // Fixed gap so the mode button and the gear read as two separate
-        // controls instead of one merged cluster.
-        ToolbarItem(placement: .automatic) {
-            Color.clear.frame(width: 12, height: 1)
+        // Break the shared "glass" capsule so the mode button and the gear
+        // read as two separate controls. On modern macOS adjacent toolbar
+        // items are visually merged into one group; ToolbarSpacer is the
+        // supported way to split them. (A transparent filler item does NOT
+        // split the group — it just widens it.)
+        if #available(macOS 26.0, *) {
+            ToolbarSpacer(.fixed, placement: .automatic)
+        } else {
+            ToolbarItem(placement: .automatic) {
+                Color.clear.frame(width: 12, height: 1)
+            }
         }
         ToolbarItem(placement: .primaryAction) {
             Button {
