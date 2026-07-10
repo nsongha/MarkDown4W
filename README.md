@@ -1,17 +1,22 @@
 # MarkDown4W
 
-A native macOS app for viewing Markdown (`.md`) files — beautiful, smooth, and
-fast. Complete Markdown rendering, four reading themes, switchable fonts and
-text size, native window tabs, find-in-page, and customizable keyboard
-shortcuts.
+A native macOS app for viewing and editing Markdown (`.md`) files — beautiful,
+smooth, and feather-light. Complete Markdown rendering, a minimal raw-source
+edit mode with autosave, four reading themes, switchable fonts and text size,
+native window tabs, find-in-page, and customizable keyboard shortcuts.
 
-> View-only by design. Editing is intentionally out of scope.
+> Editing stays minimal by design: flip to the raw source and just type.
+> No formatting toolbar, no rich text — `*`, `#`, and `>` stay literal.
 
 ## Features
 
 - **Native macOS, document-based.** Open `.md` files from Finder (double-click)
   or `File ▸ Open`. Multiple files open as **native window tabs**, like
   Safari/TextEdit. Recent files supported.
+- **Minimal raw edit mode.** Flip between the rendered view and the raw
+  markdown source (toolbar button, `⌘/`, or `⌥Tab` for a quick peek). Edits
+  **autosave in place** — no Save button, no prompts — with native undo/redo,
+  and the flip lands on the same part of the document in both directions.
 - **Complete Markdown rendering**
   - GitHub Flavored Markdown: headings, lists, **bold**/*italic*, links, images,
     blockquotes, tables, ~~strikethrough~~, and task lists
@@ -161,13 +166,15 @@ Source layout:
 | Path | Purpose |
 |------|---------|
 | `MarkDown4W/MarkDown4WApp.swift` | App entry, `DocumentGroup`, Settings + Shortcuts windows, commands |
-| `MarkDown4W/MarkdownDocument.swift` | Read-only `FileDocument` (UTF-8 `.md`) |
+| `MarkDown4W/MarkdownDocument.swift` | Editable `FileDocument` (UTF-8 `.md`, autosaved) |
 | `MarkDown4W/AppSettings.swift` | Persisted font / size / theme + shortcut bindings |
 | `MarkDown4W/MarkdownWebView.swift` | `WKWebView` wrapper, find bridge, link handling |
 | `MarkDown4W/BundleResourceSchemeHandler.swift` | Serves the bundled renderer under the sandbox |
 | `MarkDown4W/WindowConfigurator.swift` | Default window size, native tabbing, themed title bar |
-| `MarkDown4W/ContentView.swift` | Hosts the web view, find bar, toolbar |
-| `MarkDown4W/MarkdownToolbar.swift` | The single gear button |
+| `MarkDown4W/ContentView.swift` | Hosts both surfaces (rendered ⟷ raw), flip logic, find bar, toolbar |
+| `MarkDown4W/MarkdownToolbar.swift` | Edit-mode toggle + gear button |
+| `MarkDown4W/RawEditorView.swift` | Native raw-source editor (`NSTextView`, debounced autosave) |
+| `MarkDown4W/Debouncer.swift`, `RawTextLineMath.swift` | Editor utilities (commit debounce, line⇄offset math) |
 | `MarkDown4W/DisplaySettingsView.swift` | Theme / font / size controls (popover + Settings) |
 | `MarkDown4W/FindBar.swift` | Find-in-page bar |
 | `MarkDown4W/KeyboardShortcuts.swift` | Shortcut model (actions + key combos) |

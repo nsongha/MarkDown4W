@@ -154,7 +154,18 @@ struct RawEditorView: NSViewRepresentable {
                 self.flushPendingCommit()
                 self.persistOnCloseIfNeeded(window: window)
             }
-            boundaryObservers = [resignKey, resignActive, willClose]
+            // ⌘Q inside the debounce window: on app termination the pending
+            // asyncAfter commit never runs, the document still looks clean to
+            // the terminate review, and per-window willClose isn't reliably
+            // posted — so the last ~1s of typing would be lost. Persist
+            // directly here, same gated path as window close.
+            let willTerminate = center.addObserver(forName: NSApplication.willTerminateNotification,
+                                                    object: nil, queue: .main) { [weak self] _ in
+                guard let self, let window = self.textView?.window else { return }
+                self.flushPendingCommit()
+                self.persistOnCloseIfNeeded(window: window)
+            }
+            boundaryObservers = [resignKey, resignActive, willClose, willTerminate]
         }
 
         /// Guarantee the latest keystrokes are on disk before this window's
