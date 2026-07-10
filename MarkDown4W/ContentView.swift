@@ -280,41 +280,54 @@ struct ContentView: View {
                 // Freeze the webview's input at this snapshot for the duration of
                 // raw mode (it currently equals document.text, so no re-render).
                 self.frozenMarkdown = self.document.text
+                // Really unhide the editor (AppKit isHidden, not just opacity):
+                // a merely-transparent NSTextView still registers cursor rects
+                // and tracking areas, which fight the webview's cursor and cause
+                // arrow ⟷ I-beam flicker. The hidden surface is therefore kept
+                // isHidden and only revealed for its turn on stage.
+                self.controller.rawCoordinator?.setSurfaceHidden(false)
                 withAnimation(curve) { self.mode = .raw }
-                // Hazard 1: RawEditorView is not in the hierarchy yet — its
-                // makeNSView (which registers `rawCoordinator`) runs when SwiftUI
-                // materializes it after this state change. `rawCoordinator` may be
-                // nil on the next runloop tick, so retry once on the tick after.
-                // Two bounded hops, no polling loop; still epoch-guarded.
+                // Hazard 1: `rawCoordinator` may be nil on the first tick after
+                // materialization; retry once. Two bounded hops, epoch-guarded.
                 self.scrollRawWhenReady(toLine: line, epoch: epoch, attempt: 0)
+                // Once the editor fully covers it, take the webview off stage so
+                // its tracking areas can't fight the editor's cursor either.
+                DispatchQueue.main.asyncAfter(deadline: .now() + self.flipDuration + 0.05) {
+                    guard epoch == self.flipEpoch, self.mode == .raw else { return }
+                    self.webProxy.setSurfaceHidden(true)
+                }
             }
         case .raw:
             // Flush pending edits so the preview — and its source-line stamps —
             // reflect the latest keystrokes before we read the target line.
             controller.rawCoordinator?.flushPendingCommit()
             let line = controller.rawCoordinator?.topVisibleLineIndex() ?? 0
-            withAnimation(curve) { mode = .rendered }
-            // Hazard 2: the flushed `document.text` must reach MarkdownWebView
-            // (updateNSView → renderMarkdownB64) and the DOM must restamp before
-            // we scroll, or we'd target stale/absent nodes. renderMarkdown is
-            // synchronous DOM-wise but dispatched via async evaluateJavaScript, so
-            // we heuristically wait half the flip before scrolling. Residual race:
-            // on a very large document the render may not have landed by then and
-            // the scroll can miss (accepted — no JS completion bridge, out of
-            // scope). Still epoch-guarded against a superseding flip.
-            DispatchQueue.main.asyncAfter(deadline: .now() + max(flipDuration * 0.5, 0.15)) {
-                guard epoch == self.flipEpoch, self.mode == .rendered else { return }
+            // Pre-render + pre-scroll the webview WHILE THE EDITOR STILL COVERS
+            // IT, so the reveal shows the right place from the first frame (the
+            // reverse direction already worked this way — the editor is
+            // positioned before it appears). Pushing `frozenMarkdown` while
+            // still in raw mode routes the fresh text through updateNSView →
+            // renderMarkdownB64; evaluateJavaScript calls execute in submission
+            // order, so a scroll submitted on a later tick runs against the
+            // freshly rendered, restamped DOM.
+            webProxy.setSurfaceHidden(false)
+            frozenMarkdown = document.text
+            DispatchQueue.main.async {
+                guard epoch == self.flipEpoch, self.mode == .raw else { return }
                 self.webProxy.scrollToSourceLine(line)
-                // P1: the web view is always mounted, and its input unfreezes to
-                // the flushed `document.text` the moment `mode` flips — so the
-                // re-render starts at animation start, not on a fresh page load.
-                // Re-issue the scroll once the flip settles: on a large document
-                // the DOM restamp may only have landed by animation end, and a
-                // second idempotent scroll costs nothing while noticeably
-                // tightening the landing. Still epoch-guarded (no completion bridge).
-                DispatchQueue.main.asyncAfter(deadline: .now() + max(self.flipDuration * 0.5, 0.1)) {
-                    guard epoch == self.flipEpoch, self.mode == .rendered else { return }
-                    self.webProxy.scrollToSourceLine(line)
+                DispatchQueue.main.async {
+                    guard epoch == self.flipEpoch, self.mode == .raw else { return }
+                    withAnimation(curve) { self.mode = .rendered }
+                    // Settle pass for very large documents whose KaTeX/mermaid
+                    // work may land late — an idempotent re-scroll at animation
+                    // end tightens the landing. Epoch-guarded.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + self.flipDuration + 0.05) {
+                        guard epoch == self.flipEpoch, self.mode == .rendered else { return }
+                        self.webProxy.scrollToSourceLine(line)
+                        // Editor has fully faded out — take it off stage (see
+                        // cursor-rect note above).
+                        self.controller.rawCoordinator?.setSurfaceHidden(true)
+                    }
                 }
             }
         }

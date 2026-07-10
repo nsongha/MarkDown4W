@@ -38,6 +38,15 @@ final class WebViewProxy: ObservableObject {
         webView?.evaluateJavaScript("window.mdFindClear();", completionHandler: nil)
     }
 
+    /// Truly hide/show the web view (AppKit `isHidden`, not SwiftUI opacity).
+    /// A transparent-but-present WKWebView keeps its tracking areas alive and
+    /// fights the raw editor for the mouse cursor; a hidden one does not. The
+    /// web content process keeps running, so renders/scrolls issued while
+    /// hidden still take effect.
+    func setSurfaceHidden(_ hidden: Bool) {
+        webView?.isHidden = hidden
+    }
+
     /// Scroll the rendered document so the block stamped with `line` (a 1-based
     /// source line) sits at the top. No-op if the page isn't ready.
     func scrollToSourceLine(_ line: Int) {
