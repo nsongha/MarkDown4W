@@ -205,11 +205,18 @@ struct MarkdownWebView: NSViewRepresentable {
                                       fontSizePx: Int,
                                       theme: String,
                                       in webView: WKWebView) {
+        // Animate the theme cross-fade only when this window is actually on
+        // screen. A background tab's compositor is suspended, so its CSS
+        // transition would replay on tab activation — each tab re-running the
+        // theme change. Occlusion (not key-ness) is the right test: two
+        // windows side by side should both animate live.
+        let isVisible = webView.window?.occlusionState.contains(.visible) ?? false
         let settings: [String: Any] = [
             "bodyFont": bodyFont,
             "codeFont": "sfmono",
             "fontSizePx": fontSizePx,
             "theme": theme,
+            "animate": isVisible,
         ]
 
         let json: String
