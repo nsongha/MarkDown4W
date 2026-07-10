@@ -17,14 +17,32 @@ struct MarkdownToolbar: ToolbarContent {
         // `.automatic` places the item after the title (which sits at the
         // leading edge on macOS) and before `.primaryAction`, so the toggle
         // reads to the RIGHT of the filename rather than at the far leading
-        // edge where `.navigation` put it (T1). It shares the trailing cluster
-        // with the gear, appearing just to its left by declaration order.
+        // edge where `.navigation` put it (T1). `.titleAndIcon` keeps the text
+        // visible so the button reads as its own control, distinct from the
+        // icon-only gear beside it.
         ToolbarItem(placement: .automatic) {
             Button(action: onToggle) {
-                Label(isRaw ? "Show Rendered" : "Edit Raw",
+                Label(isRaw ? "Done" : "Edit",
                       systemImage: isRaw ? "eye" : "square.and.pencil")
+                    .labelStyle(.titleAndIcon)
+                    // Breathing room: icon+text sit snug against the capsule
+                    // edges by default; match the horizontal inset to the
+                    // vertical so the button reads balanced.
+                    .padding(.horizontal, 8)
             }
             .help(isRaw ? "Show rendered view" : "Edit raw markdown")
+        }
+        // Break the shared "glass" capsule so the mode button and the gear
+        // read as two separate controls. On modern macOS adjacent toolbar
+        // items are visually merged into one group; ToolbarSpacer is the
+        // supported way to split them. (A transparent filler item does NOT
+        // split the group — it just widens it.)
+        if #available(macOS 26.0, *) {
+            ToolbarSpacer(.fixed, placement: .automatic)
+        } else {
+            ToolbarItem(placement: .automatic) {
+                Color.clear.frame(width: 12, height: 1)
+            }
         }
         ToolbarItem(placement: .primaryAction) {
             Button {

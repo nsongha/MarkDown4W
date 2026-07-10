@@ -51,11 +51,10 @@ struct ContentView: View {
     /// (keyboard). Set by `toggleMode(quick:)` just before the animation.
     @State private var flipDuration: Double = 0.8
 
-    /// Vertical travel (points) of the cross-fade slide — roughly two text
-    /// lines (T2). The incoming surface rises from `+flipSlide` to 0 while
-    /// fading in; the outgoing surface sinks from 0 to `+flipSlide` while
-    /// fading out.
-    private let flipSlide: CGFloat = 40
+    /// Vertical travel (points) of the raw editor's slide — about one text
+    /// line. Only the editor animates: it rises from `+flipSlide` to 0 while
+    /// fading in over the stationary rendered view, and sinks back on exit.
+    private let flipSlide: CGFloat = 20
 
     /// Monotonic flip token (Hazard 3, mash guard). Bumped at the start of every
     /// `toggleMode`; an async completion that reads a stale token is a flip the
@@ -113,19 +112,42 @@ struct ContentView: View {
             // content nobody can see. Feeding it `frozenMarkdown` while hidden
             // keeps updateNSView's change-detection a no-op; the fresh
             // `document.text` flows in exactly once, at the raw→rendered flip.
+            // The rendered surface stays put — no fade, no slide. The raw
+            // editor animates in over it (below in this ZStack), which reads
+            // as "the editor arrives / departs" rather than two views swapping.
             MarkdownWebView(markdown: mode == .rendered ? document.text : frozenMarkdown,
                             bodyFont: settings.bodyFont,
                             fontSizePx: settings.fontSizePx,
                             theme: resolvedTheme,
-                            proxy: webProxy)
-                .opacity(mode == .rendered ? 1 : 0)
-                .offset(y: mode == .rendered ? 0 : flipSlide)
+                            proxy: webProxy,
+                            // Quick edit: toggle line N of the source when a
+                            // rendered checkbox is clicked. Only the rendered
+                            // surface can fire this (the raw editor has
+                            // hit-testing off), so no mode gate is needed. On a
+                            // desync (line no longer holds a marker — e.g. the
+                            // raw text was edited meanwhile) we return nil, which
+                            // the Coordinator turns into a corrective re-render.
+                            onCheckboxToggle: { line, checked in
+                                guard let newText = TaskListToggle.toggle(
+                                    line: line, checked: checked, in: document.text
+                                ) else { return nil }
+                                // Binding write → autosave flows through the
+                                // DocumentGroup as with any edit. The Coordinator
+                                // records newText as already-pushed so this write
+                                // does NOT trigger a scroll-resetting re-render.
+                                document.text = newText
+                                return newText
+                            })
+                // iOS-sheet depth cue: the page recedes to 90% while the editor
+                // slides in over it, and springs back to 100% on return.
+                .scaleEffect(mode == .rendered ? 1.0 : 0.9)
                 .allowsHitTesting(mode == .rendered)
                 .accessibilityHidden(mode != .rendered)
 
             RawEditorView(text: $document.text,
                           theme: resolvedTheme,
                           codeFontSizePx: settings.fontSizePx,
+                          bodyFont: settings.bodyFont,
                           controller: controller)
                 .overlay(Rectangle().stroke(borderColor, lineWidth: 1))
                 .opacity(mode == .raw ? 1 : 0)
@@ -242,7 +264,10 @@ struct ContentView: View {
         // a stale round-trip can't flip or scroll after the user flipped again.
         flipEpoch += 1
         let epoch = flipEpoch
-        let curve = Animation.timingCurve(0.16, 1, 0.3, 1, duration: flipDuration)
+        // Aggressive ease-out: ~95% of the travel lands in the first ~10% of
+        // the duration, then a long gentle settle into place — "snap there,
+        // land softly". (Plain cubic felt too evenly paced.)
+        let curve = Animation.timingCurve(0.05, 0.95, 0.15, 1, duration: flipDuration)
 
         switch mode {
         case .rendered:

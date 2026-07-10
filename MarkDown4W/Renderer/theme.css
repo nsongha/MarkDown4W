@@ -250,10 +250,45 @@ li.task-list-item {
   padding-left: 0;
 }
 
+/* Interactive (quick edit): clicking toggles + writes back to the source.
+   Custom-drawn — WebKit's native checkbox keeps its tiny built-in glyph no
+   matter what width/height say, so `appearance: none` and we paint a themed
+   box + tick ourselves. All em-based, so it scales with the text size. */
 li.task-list-item input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
   margin: 0 0.5em 0 0;
-  vertical-align: middle;
-  cursor: default;
+  vertical-align: -0.18em;
+  cursor: pointer;
+  width: 1.1em;
+  height: 1.1em;
+  border: 0.09em solid var(--muted);
+  border-radius: 0.3em;
+  background: transparent;
+  position: relative;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+li.task-list-item input[type="checkbox"]:hover {
+  border-color: var(--accent);
+}
+
+li.task-list-item input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* The tick: two strokes of a rotated L, drawn with borders. */
+li.task-list-item input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 0.33em;
+  top: 0.1em;
+  width: 0.28em;
+  height: 0.55em;
+  border: solid var(--bg);
+  border-width: 0 0.14em 0.14em 0;
+  transform: rotate(45deg);
 }
 
 /* ---- Code -------------------------------------------------------------- */

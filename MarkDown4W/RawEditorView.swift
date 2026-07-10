@@ -9,6 +9,10 @@ struct RawEditorView: NSViewRepresentable {
     @Binding var text: String
     let theme: String
     let codeFontSizePx: Int
+    /// The rendered view's body-font key ("system"/"newyork"/"georgia"/
+    /// "helvetica") — used to mirror its column width (76ch of THAT font), so
+    /// both surfaces share the same left margin at any window size.
+    let bodyFont: String
     /// Per-window controller; `makeNSView` registers this view's coordinator on
     /// it so the toggle path can flush pending edits (and Task 11 can sync
     /// scroll position) across the `NSViewRepresentable` boundary.
@@ -25,7 +29,9 @@ struct RawEditorView: NSViewRepresentable {
         tv.isAutomaticDashSubstitutionEnabled = false
         tv.isAutomaticTextReplacementEnabled = false
         tv.allowsUndo = true
-        tv.textContainerInset = NSSize(width: 16, height: 16)
+        // Horizontal inset is dynamic — a centered column mirroring the
+        // rendered view's reading measure (see updateHorizontalInset).
+        tv.textContainerInset = NSSize(width: 48, height: 16)
         tv.isVerticallyResizable = true
         tv.isHorizontallyResizable = false
         tv.autoresizingMask = [.width]
@@ -37,6 +43,14 @@ struct RawEditorView: NSViewRepresentable {
         tv.isIncrementalSearchingEnabled = true
         context.coordinator.textView = tv
         controller.rawCoordinator = context.coordinator
+        // Keep the editor's text in a centered column like the rendered view
+        // (76ch measure, ≥48px side margins): recompute the symmetric inset on
+        // every resize instead of hugging the window edge.
+        scroll.postsFrameChangedNotifications = true
+        context.coordinator.maxMeasure = Self.renderedColumnMeasure(bodyFont: bodyFont,
+                                                                    sizePx: codeFontSizePx)
+        context.coordinator.installInsetObserver(for: scroll)
+        context.coordinator.updateHorizontalInset(tv, in: scroll)
         applyTheme(tv, scroll)
         tv.string = text
         return scroll
@@ -51,7 +65,39 @@ struct RawEditorView: NSViewRepresentable {
             tv.string = text
             tv.setSelectedRange(NSRange(location: min(sel.location, (text as NSString).length), length: 0))
         }
+        // Body font / size may have changed in settings — keep the mirrored
+        // column measure (and thus the shared left margin) in step.
+        context.coordinator.maxMeasure = Self.renderedColumnMeasure(bodyFont: bodyFont,
+                                                                    sizePx: codeFontSizePx)
+        context.coordinator.updateHorizontalInset(tv, in: scroll)
         applyTheme(tv, scroll)
+    }
+
+    /// Width of the rendered view's reading column: CSS `max-width: 76ch`,
+    /// where `ch` is the width of "0" in the body font at the current size.
+    /// Measuring the real font keeps both surfaces' margins identical for any
+    /// font/size the user picks (a fixed constant drifts — New York's digits
+    /// are wider than SF's).
+    static func renderedColumnMeasure(bodyFont: String, sizePx: Int) -> CGFloat {
+        let size = CGFloat(sizePx)
+        let font: NSFont
+        switch bodyFont {
+        case "newyork":
+            if let desc = NSFont.systemFont(ofSize: size).fontDescriptor.withDesign(.serif),
+               let serif = NSFont(descriptor: desc, size: size) {
+                font = serif
+            } else {
+                font = .systemFont(ofSize: size)
+            }
+        case "georgia":
+            font = NSFont(name: "Georgia", size: size) ?? .systemFont(ofSize: size)
+        case "helvetica":
+            font = NSFont(name: "Helvetica Neue", size: size) ?? .systemFont(ofSize: size)
+        default:
+            font = .systemFont(ofSize: size)
+        }
+        let zeroWidth = NSAttributedString(string: "0", attributes: [.font: font]).size().width
+        return zeroWidth * 76
     }
 
     private func applyTheme(_ tv: NSTextView, _ scroll: NSScrollView) {
@@ -231,6 +277,33 @@ struct RawEditorView: NSViewRepresentable {
             let center = NotificationCenter.default
             boundaryObservers.forEach { center.removeObserver($0) }
             boundaryObservers.removeAll()
+        }
+
+        /// The rendered column's measure (76ch of the body font) — kept current
+        /// by makeNSView/updateNSView so margins track font/size changes.
+        var maxMeasure: CGFloat = 650
+
+        /// Re-center the text column whenever the scroll view resizes, so the
+        /// raw editor keeps the same reading measure as the rendered view
+        /// (which is a centered `max-width: 76ch` column with ≥48px margins).
+        func installInsetObserver(for scroll: NSScrollView) {
+            let token = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification,
+                object: scroll, queue: .main) { [weak self, weak scroll] _ in
+                guard let self, let tv = self.textView, let scroll else { return }
+                self.updateHorizontalInset(tv, in: scroll)
+            }
+            boundaryObservers.append(token)
+        }
+
+        /// Mirror the rendered view's centered column: symmetric side inset of
+        /// `(width - measure) / 2`, clamped to ≥48px (the CSS side padding).
+        func updateHorizontalInset(_ tv: NSTextView, in scroll: NSScrollView) {
+            let width = scroll.contentSize.width
+            let inset = max(48, (width - maxMeasure) / 2)
+            if abs(tv.textContainerInset.width - inset) > 0.5 {
+                tv.textContainerInset = NSSize(width: inset, height: tv.textContainerInset.height)
+            }
         }
 
         /// Drive the raw editor's native find bar directly (Task 12). There is
