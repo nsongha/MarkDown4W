@@ -264,7 +264,10 @@ struct ContentView: View {
         // a stale round-trip can't flip or scroll after the user flipped again.
         flipEpoch += 1
         let epoch = flipEpoch
-        let curve = Animation.timingCurve(0.16, 1, 0.3, 1, duration: flipDuration)
+        // Ease-out cubic: launches fast, decelerates smoothly into place —
+        // reads quicker than the previous expo-style tail, which sat nearly
+        // still for the last stretch of the duration.
+        let curve = Animation.timingCurve(0.33, 1, 0.68, 1, duration: flipDuration)
 
         switch mode {
         case .rendered:

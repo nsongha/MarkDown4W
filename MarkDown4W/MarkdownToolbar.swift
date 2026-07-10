@@ -25,6 +25,10 @@ struct MarkdownToolbar: ToolbarContent {
                 Label(isRaw ? "Done" : "Edit",
                       systemImage: isRaw ? "eye" : "square.and.pencil")
                     .labelStyle(.titleAndIcon)
+                    // Breathing room: icon+text sit snug against the capsule
+                    // edges by default; match the horizontal inset to the
+                    // vertical so the button reads balanced.
+                    .padding(.horizontal, 8)
             }
             .help(isRaw ? "Show rendered view" : "Edit raw markdown")
         }
