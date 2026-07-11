@@ -17,6 +17,10 @@ struct RawEditorView: NSViewRepresentable {
     /// it so the toggle path can flush pending edits (and Task 11 can sync
     /// scroll position) across the `NSViewRepresentable` boundary.
     let controller: EditorModeController
+    /// Per-window external-change authority; `makeNSView` registers it on the
+    /// coordinator so `persistOnCloseIfNeeded` can delegate the close-time
+    /// persist/conflict-recovery decision to it (see `ExternalChangeController.persistOnClose`).
+    let externalController: ExternalChangeController
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
@@ -48,6 +52,7 @@ struct RawEditorView: NSViewRepresentable {
         tv.isIncrementalSearchingEnabled = true
         context.coordinator.textView = tv
         controller.rawCoordinator = context.coordinator
+        context.coordinator.externalController = externalController
         // Keep the editor's text in a centered column like the rendered view
         // (76ch measure, ≥48px side margins): recompute the symmetric inset on
         // every resize instead of hugging the window edge.
@@ -122,6 +127,11 @@ struct RawEditorView: NSViewRepresentable {
             didSet { installBoundaryObserversIfNeeded() }
         }
         var isEditing = false
+        /// Per-window external-change authority; set by `makeNSView`. Owns the
+        /// close-time persist/conflict-recovery decision (see
+        /// `persistOnCloseIfNeeded`) — it already holds `baselineText` and
+        /// the file URL, so the coordinator just hands it the live text.
+        weak var externalController: ExternalChangeController?
         /// True once the user has actually typed in this window. Gates the
         /// close-time persist: an untouched document must NEVER be rewritten —
         /// files with non-UTF-8 bytes are opened via a lossy decode, and writing
@@ -248,43 +258,18 @@ struct RawEditorView: NSViewRepresentable {
         /// before the run loop returns — no async save that could be cut short
         /// by deallocation, and no user-visible dialog.
         ///
-        /// The target URL is taken from the backing `NSDocument` when reachable,
-        /// else from `window.representedURL` — which AppKit sets on every
-        /// document window (it drives the title-bar proxy icon) independently of
-        /// SwiftUI's private window-controller wiring, so the fix still lands
-        /// even if that private plumbing changes. The `NSDocument` is only
-        /// needed to clear the change count, so it stays optional.
-        ///
-        /// Correctness / no double-save: we compare the current editor text
-        /// against what is on disk and write only when they differ, so an
-        /// already-saved document is untouched. When we do write, we write the
-        /// exact current text atomically and clear the change count so the
-        /// backing `NSDocument` won't also flush stale content on the way out.
-        /// Any residual write from the normal path would be byte-identical
-        /// (the binding was just flushed to this same text), so there is no
-        /// interleaving that can corrupt the file.
+        /// The actual persist — including the "did a third party also change
+        /// disk since our last sync" conflict check, and where to route the
+        /// user's edits if so (a recovery file rather than clobbering either
+        /// side) — is `ExternalChangeController.persistOnClose`'s job: it
+        /// already owns `baselineText` and the file URL. This just gates on
+        /// `didEditThisSession` (an untouched document — possibly opened via
+        /// a lossy non-UTF-8 decode — must never be rewritten) and makes sure
+        /// the very latest keystrokes are flushed into the string handed over.
         private func persistOnCloseIfNeeded(window: NSWindow) {
-            guard let tv = textView else { return }
-            // Only ever write if the user actually edited in this window.
-            // Without this gate, closing an untouched non-UTF-8 file would
-            // rewrite it from the lossy decode and corrupt the original bytes.
             guard didEditThisSession else { return }
-            let doc = window.windowController?.document as? NSDocument
-            guard let url = doc?.fileURL ?? window.representedURL else { return }
-            let current = tv.string
-            // Skip the write when disk already matches (the common case: the
-            // debounce or an earlier flush already persisted this text).
-            if let onDisk = try? String(contentsOf: url, encoding: .utf8),
-               onDisk == current { return }
-            do {
-                try Data(current.utf8).write(to: url, options: .atomic)
-                doc?.updateChangeCount(.changeCleared)
-            } catch {
-                // If the direct write fails there is no remaining save path
-                // (canClose is already past) — log so the failure is diagnosable.
-                NSLog("MarkDown4W: close-time persist failed for %@: %@",
-                      url.path, String(describing: error))
-            }
+            flushPendingCommit()
+            externalController?.persistOnClose(currentText: textView?.string ?? "", window: window)
         }
 
         private func removeBoundaryObservers() {

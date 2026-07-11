@@ -33,12 +33,21 @@ struct MarkdownDocument: FileDocument {
 
     init(configuration: ReadConfiguration) throws {
         let data = configuration.file.regularFileContents ?? Data()
+        self.text = Self.decode(data)
+    }
+
+    /// Decode file bytes to text: strict UTF-8 first, falling back to a lossy
+    /// decode so odd byte sequences never throw. Shared with
+    /// `FileChangeMonitor` so a file re-read from an external-change watch
+    /// decodes identically to the initial `FileDocument` load — otherwise the
+    /// same on-disk bytes could compare unequal to what's in memory purely
+    /// from a decoding difference, corrupting the clean/dirty judgement in
+    /// `classifyExternalChange`.
+    static func decode(_ data: Data) -> String {
         if let decoded = String(data: data, encoding: .utf8) {
-            self.text = decoded
-        } else {
-            // Lossy fallback so we never throw on unexpected byte sequences.
-            self.text = String(decoding: data, as: UTF8.self)
+            return decoded
         }
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// Serializes `text` back out as UTF-8 for saving. Used both by explicit

@@ -41,6 +41,12 @@ struct ContentView: View {
     /// Per-window controller the toolbar/shortcuts call to flip modes.
     @StateObject private var controller = EditorModeController()
 
+    /// Per-window authority over external (on-disk) changes to this
+    /// document. `@StateObject` so its `deinit` — which stops the filesystem
+    /// watcher — is tied to this view's lifetime rather than a tab's
+    /// `onDisappear`, which isn't reliably called (see `ExternalChangeController`).
+    @StateObject private var externalChanges = ExternalChangeController()
+
     @State private var showFind = false
 
     /// Which surface is showing: the rendered preview or the raw editor.
@@ -148,7 +154,8 @@ struct ContentView: View {
                           theme: resolvedTheme,
                           codeFontSizePx: settings.fontSizePx,
                           bodyFont: settings.bodyFont,
-                          controller: controller)
+                          controller: controller,
+                          externalController: externalChanges)
                 .overlay(Rectangle().stroke(borderColor, lineWidth: 1))
                 .opacity(mode == .raw ? 1 : 0)
                 .offset(y: mode == .raw ? 0 : flipSlide)
@@ -169,7 +176,22 @@ struct ContentView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
+            // Sits above the find bar (this inset is added second) so both
+            // can show at once without overlapping.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if externalChanges.conflict != nil {
+                    ConflictBanner(barColor: titlebarColor, borderColor: borderColor,
+                                   isDark: resolvedTheme == "dark", resolvedTheme: resolvedTheme,
+                                   onLoadDisk: { externalChanges.resolveLoadFromDisk() },
+                                   onKeepMine: { externalChanges.resolveKeepMine() },
+                                   onDismiss: { externalChanges.dismissConflict() })
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.timingCurve(0.05, 0.95, 0.15, 1, duration: 0.35),
+                       value: externalChanges.conflict != nil)
             .background(WindowConfigurator(resolvedTheme: resolvedTheme))
+            .background(FileWatchConfigurator(controller: externalChanges))
             .toolbar {
                 MarkdownToolbar(isRaw: mode == .raw, onToggle: { controller.toggle(quick: false) })
             }
@@ -207,6 +229,20 @@ struct ContentView: View {
             controller.onToggle = { quick in toggleMode(quick: quick) }
             controller.isRaw = mode == .raw
             if controlActiveState == .key { EditorModeController.keyController = controller }
+
+            // Wire the external-change controller's view-layer closures —
+            // same "reads current values through SwiftUI's storage on every
+            // call, nothing snapshotted" reasoning as `controller.onToggle`
+            // above applies to `document`/`mode` here too.
+            externalChanges.currentText = { document.text }
+            // Flush the raw editor's pending 1s debounce first, so a
+            // classification judges the latest keystrokes rather than
+            // whatever was last committed to the binding.
+            externalChanges.beforeClassify = { controller.rawCoordinator?.flushPendingCommit() }
+            externalChanges.applyReload = { newText in document.text = newText }
+            externalChanges.isRaw = { mode == .raw }
+            externalChanges.topSourceLine = { completion in webProxy.topSourceLine(completion) }
+            externalChanges.scrollToSourceLine = { line in webProxy.scrollToSourceLine(line) }
         }
         // Keep the static key-window registry current (Task 12) — mirrors the
         // `== .key` gating already used above for the find/toggle notifications,
